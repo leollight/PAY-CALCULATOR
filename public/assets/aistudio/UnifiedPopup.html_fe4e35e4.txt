@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pay Calculator — Shift Dialog</title>
+  <style>
+.time-view * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+:root {
+      --clock-green: #1e8e3e;
+      --clock-green-hover: #e6f4ea;
+      --clock-green-trans: rgba(30, 142, 62, 0.22);
+      --shift-color: #5f6368;
+      --al-color: #00838f;
+      --al-soft: #e0f7fa;
+    }
+.time-view {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8f9fa;
+      color: #202124;
+      padding: 12px 16px;
+      overflow: visible;
+      min-height: 430px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+.time-view .header {
+      text-align: center;
+      margin-bottom: 8px;
+    }
+.time-view .shift-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--shift-color);
+      transition: color 0.2s ease;
+    }
+.time-view .date-sub {
+      font-size: 12px;
+      color: #5f6368;
+      margin-top: 2px;
+    }
+.time-view .time-boxes, .al-view .time-boxes {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+.time-view .time-card, .al-view .time-card {
+      background: #ffffff;
+      border: 2px solid #dadce0;
+      border-radius: 8px;
+      padding: 6px 12px;
+      text-align: center;
+      cursor: pointer;
+      min-width: 105px;
+      transition: all 0.15s ease;
+    }
+.al-view .time-card {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 8px;
+    }
+.time-view .time-card.active {
+      border-color: var(--clock-green);
+      background: var(--clock-green-hover);
+    }
+.al-view .time-card.active {
+      border-color: var(--al-color);
+      background: var(--al-soft);
+    }
+.time-view .time-card .tag, .al-view .time-card .tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #5f6368;
+      letter-spacing: 0.5px;
+    }
+.time-view .time-card.active .tag {
+      color: var(--clock-green);
+    }
+.al-view .time-card.active .tag {
+      color: var(--al-color);
+    }
+.time-view .time-card .val, .al-view .time-card .val {
+      font-size: 16px;
+      font-weight: 700;
+      color: #202124;
+      margin-top: 2px;
+    }
+.al-view .time-card .val {
+      font-size: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+.time-view .time-card.active .val {
+      color: var(--clock-green);
+    }
+.al-view .time-card.active .val {
+      color: var(--al-color);
+    }
+.time-view .arrow, .al-view .arrow {
+      color: #80868b;
+      font-weight: bold;
+    }
+.time-view .controls-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 0 6px;
+      margin-bottom: 8px;
+      min-height: 44px;
+    }
+.time-view .step-prompt {
+      font-size: 13px;
+      font-weight: 600;
+      color: #3c4043;
+    }
+.time-view .ampm-toggle {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #e8eaed;
+      border-radius: 20px;
+      padding: 3px;
+      flex-shrink: 0;
+    }
+.time-view .ampm-btn {
+      border: none;
+      background: transparent;
+      min-width: 64px;
+      min-height: 40px;
+      padding: 8px 18px;
+      border-radius: 17px;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.15;
+      color: #5f6368;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+.time-view .ampm-btn.active {
+      background: var(--clock-green);
+      color: #ffffff;
+    }
+.time-view .clock-container {
+      position: relative;
+      width: 220px;
+      height: 220px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08), inset 0 0 0 1px #e0e0e0;
+    }
+.time-view .clock-center-dot {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      background: var(--clock-green);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+    }
+.time-view .clock-hand {
+      position: absolute;
+      bottom: 50%;
+      left: 50%;
+      width: 2px;
+      height: 78px;
+      background: var(--clock-green);
+      transform-origin: bottom center;
+      transform: translateX(-50%) rotate(0deg);
+      z-index: 2;
+      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+.time-view .clock-hand-end {
+      position: absolute;
+      top: -15px;
+      left: -15px;
+      width: 32px;
+      height: 32px;
+      background: var(--clock-green-trans);
+      border-radius: 50%;
+    }
+.time-view .clock-num {
+      position: absolute;
+      width: 32px;
+      height: 32px;
+      margin-left: -16px;
+      margin-top: -16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: #3c4043;
+      border-radius: 50%;
+      cursor: pointer;
+      touch-action: manipulation;
+      z-index: 4;
+      transition: background 0.15s, color 0.15s;
+    }
+.time-view .clock-num:hover {
+      background: var(--clock-green-hover);
+      color: var(--clock-green);
+    }
+.time-view .clock-num.selected {
+      background: var(--clock-green);
+      color: #ffffff;
+      font-weight: 700;
+    }
+.time-view .footer-bar {
+      margin-top: auto;
+      padding-top: 6px;
+      text-align: center;
+    }
+.time-view .duration-text {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--shift-color);
+      min-height: 16px;
+    }
+.time-view .error-msg {
+      font-size: 11px;
+      color: #d93025;
+      font-weight: 600;
+      min-height: 16px;
+      margin-top: 2px;
+    }
+.time-view .cancel-link, .al-view .cancel-link {
+      display: inline-block;
+      font-size: 12px;
+      color: #5f6368;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+.time-view .cancel-link:hover, .al-view .cancel-link:hover {
+      color: #202124;
+    }
+.time-view .clock-action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 6px;
+    }
+.time-view .overlap-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      padding: 16px;
+    }
+.time-view .overlap-overlay.active {
+      display: flex;
+    }
+.time-view .overlap-box {
+      background: #ffffff;
+      border: 2px solid #d93025;
+      border-top-width: 6px;
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+      width: 100%;
+      max-width: 330px;
+    }
+.time-view .overlap-btn {
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      outline: none;
+      border: none;
+      transition: opacity 0.15s;
+    }
+.time-view .overlap-btn:hover {
+      opacity: 0.9;
+    }
+.time-view .btn-change-time {
+      background: var(--shift-color);
+      color: #ffffff;
+    }
+.time-view .btn-cancel { background: #ffffff; color: #3c4043; border: 1px solid #dadce0; }
+.time-view .btn-override {
+      background: #d93025;
+      color: #ffffff;
+    }
+
+.warning-view * { box-sizing: border-box; margin: 0; padding: 0; }
+:root { --accent: #d93025; --accent-soft: #fce8e6; }
+.warning-view.overlap { --accent: #d93025; --accent-soft: #fce8e6; }
+.warning-view.leave { --accent: #00838f; --accent-soft: #e0f7fa; }
+.warning-view.night { --accent: #3c4bb8; --accent-soft: #e8eaf6; }
+.warning-view.limit { --accent: #e37400; --accent-soft: #fef3e0; }
+.warning-view.info { --accent: #1e8e3e; --accent-soft: #e6f4ea; }
+.warning-view.error { --accent: #d93025; --accent-soft: #fce8e6; }
+.warning-view {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8f9fa; color: #202124; padding: 12px;
+    }
+.warning-view .detail { background: var(--accent-soft); border: 1px solid #dadce0; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; text-align: left; }
+.warning-view .detail .l { font-size: 10px; font-weight: 700; color: #5f6368; text-transform: uppercase; }
+.warning-view .detail .v { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.warning-view button { padding: 9px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; border: none; }
+.warning-view button:disabled { opacity: .5; cursor: default; }
+.warning-view .primary { background: var(--accent); color: #fff; }
+.warning-view .danger { background: #d93025; color: #fff; }
+.warning-view .ghost { background: #fff; color: #3c4043; border: 1px solid #dadce0; }
+.warning-view select { width: 100%; padding: 8px; font-size: 13px; border: 1px solid #dadce0; border-radius: 6px; margin-top: 4px; }
+.warning-view .hidden { display: none; }
+
+    :root { --dialog-surface: #fff; --dialog-canvas: #f8f9fa; --dialog-text: #202124; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--dialog-canvas); color: var(--dialog-text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    [hidden], .warning-view .hidden { display: none !important; }
+    .warning-view, .time-view, .al-view { width: 100%; max-width: 400px; margin: auto; padding: 12px 16px; }
+    .time-view { max-width: 400px; min-height: 430px; padding: 12px 16px; }
+    .al-view { max-width: 380px; padding: 10px 14px; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    .time-card, .al-day, .al-cal-nav-btn, .al-btn-primary, .cancel-link, .warning-view button, .time-view .overlap-btn { touch-action: manipulation; }
+    .time-view .overlap-overlay { position: fixed; overflow-y: auto; }
+    button:focus-visible, .time-card:focus-visible { outline: 2px solid var(--clock-green); outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+    :root {
+      --popup-bg: #ffffff; --popup-ink: #202124; --popup-muted: #5f6368;
+      --popup-border: #dadce0; --popup-error: #d93025; --popup-neutral: #f8f9fa;
+      --hours-ink: #ffffff; --hours-shadow: 0 1px 2px #000000;
+      --day-bg: #e6e6e6; --day-ink: #000000;
+      --sleep-bg: #614e1c; --sleep-ink: #ffe5a0;
+      --waking-bg: #3d3d3d; --waking-ink: #ffffff;
+      --training-bg: #00a933; --training-ink: #ffffff;
+      --bank-bg: #0a53a8; --bank-ink: #ffffff;
+      --leave-bg: #00ffff; --leave-ink: #000000;
+      --popup-shadow: 0 4px 16px rgba(0,0,0,.15);
+    }
+    .popup-frame { background: var(--popup-bg); border: 1px solid var(--popup-border); border-top: 4px solid var(--accent, var(--popup-error)); border-radius: 8px; padding: 14px; box-shadow: var(--popup-shadow); text-align: center; }
+    .popup-header { font-size: 13px; font-weight: 700; line-height: 1.4; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--popup-border); overflow-wrap: anywhere; color: var(--popup-ink); }
+    .popup-icon { font-size: 24px; line-height: 1; margin-bottom: 6px; }
+    .popup-title { font-size: 15px; font-weight: 800; line-height: 1.3; color: var(--accent, var(--popup-error)); text-transform: uppercase; margin-bottom: 12px; letter-spacing: 0; }
+    .popup-message { font-size: 13px; line-height: 1.45; margin: 10px 0; color: var(--popup-ink); overflow-wrap: anywhere; }
+    .shift-box { background: var(--box-bg, var(--day-bg)); color: var(--box-ink, var(--day-ink)); border-radius: 6px; padding: 9px 10px; margin-bottom: 8px; text-align: left; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+    .shift-box[data-shift="day"] { --box-bg: var(--day-bg); --box-ink: var(--day-ink); }
+    .shift-box[data-shift="sleep"] { --box-bg: var(--sleep-bg); --box-ink: var(--sleep-ink); }
+    .shift-box[data-shift="waking"] { --box-bg: var(--waking-bg); --box-ink: var(--waking-ink); }
+    .shift-box[data-shift="training"] { --box-bg: var(--training-bg); --box-ink: var(--training-ink); }
+    .shift-box[data-shift="bank"] { --box-bg: var(--bank-bg); --box-ink: var(--bank-ink); }
+    .shift-box[data-shift="leave"] { --box-bg: var(--leave-bg); --box-ink: var(--leave-ink); }
+    .shift-label { font-size: 10px; font-weight: 800; text-transform: uppercase; margin-bottom: 3px; }
+    .shift-description { font-weight: 700; }
+    .shift-hours { color: var(--hours-ink); font-weight: 800; text-shadow: var(--hours-shadow); }
+    .popup-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    .popup-actions button, .warning-view #picker button { min-height: 36px; width: 100%; padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .popup-actions .danger, .popup-actions .btn-override { background: var(--popup-error); color: var(--popup-bg); border: 0; }
+    .popup-actions .ghost, .popup-actions .btn-cancel { background: var(--popup-bg); color: var(--popup-ink); border: 1px solid var(--popup-border); }
+    .popup-actions .primary { background: var(--accent); color: var(--popup-bg); border: 0; }
+    .popup-actions .btn-change-time { background: var(--shift-color); color: var(--popup-bg); border: 0; }
+    .popup-status { font-size: 12px; line-height: 1.4; color: var(--popup-error); margin-top: 8px; overflow-wrap: anywhere; }
+    .popup-status:empty { display: none; }
+    .popup-detail { background: var(--popup-neutral); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+    .popup-detail .l { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--popup-muted); }
+    .popup-detail .v { margin-top: 3px; font-weight: 700; }
+    :root { --status-width: 520px; --status-height: 390px; }
+    .warning-view { max-width: var(--status-width); padding: 8px 16px; }
+    .warning-view > .popup-frame, .time-view .overlap-box {
+      min-height: 374px; display: flex; flex-direction: column;
+      padding: 8px 14px; width: 100%; max-width: 488px;
+    }
+    .popup-header { font-size: 13px; line-height: 18px; padding-bottom: 3px; margin-bottom: 3px; }
+    .popup-header:empty { display: none; }
+    .popup-icon { font-size: 18px; margin-bottom: 3px; }
+    .popup-title { font-size: 14px; line-height: 18px; margin-bottom: 4px; }
+    .popup-message { font-size: 12px; line-height: 1.35; margin: 4px 0; }
+    .shift-box { font-size: 12px; line-height: 1.3; padding: 5px 8px; margin-bottom: 3px; }
+    .shift-label { font-size: 10px; margin-bottom: 2px; }
+    .popup-detail { font-size: 12px; padding: 5px 8px; margin-bottom: 5px; }
+    .popup-actions { margin-top: auto; padding-top: 5px; gap: 5px; }
+    .popup-actions button, .warning-view #picker button { min-height: 28px; padding: 5px 10px; font-size: 12px; }
+    .popup-status { margin-top: 4px; font-size: 12px; }
+    .time-view .overlap-overlay { padding: 8px 16px; }
+    .time-view:has(.overlap-overlay.active) { min-height: 0; }
+    .time-view:has(.overlap-overlay.active) > :not(.overlap-overlay) { display: none; }
+    .warning-view.overlap, .time-view:has(.overlap-overlay.active) { max-width: 270px; padding: 6px 8px; }
+    .warning-view.overlap > .popup-frame, .time-view .overlap-box { min-height: 0; max-width: 254px; padding: 8px 10px; }
+    .time-view .overlap-overlay { padding: 6px 8px; }
+    .overlap-alert { font-size: 14px; font-weight: 800; color: var(--popup-error); text-transform: uppercase; margin-bottom: 6px; }
+    .shift-box .shift-hours { color: var(--box-ink); text-shadow: none; text-transform: uppercase; white-space: nowrap; }
+    .popup-actions .btn-override, .popup-actions .danger { background: #d93025 !important; color: #ffffff !important; }
+    .warning-view.wait { max-width: 260px; padding: 4px 8px; }
+    .warning-view.wait > .popup-frame { min-height: 0; max-width: 244px; padding: 6px 10px 10px; border-top: 1px solid var(--popup-border); position: relative; }
+    .wait-close { position: absolute; top: 2px; right: 6px; border: 0; background: none; font-size: 16px; font-weight: 700; cursor: pointer; color: var(--popup-ink); padding: 2px 4px; }
+    .warning-view.wait .popup-icon { font-size: 22px; margin: 14px 0 4px; }
+    .warning-view.wait .popup-title { color: var(--popup-ink); font-size: 14px; }
+    .warning-view.wait .popup-message { margin-bottom: 14px; }
+    .warning-view.wait .popup-actions .primary { background: #1e8e3e; color: #ffffff; }
+    @media (max-width: 380px) {
+      .warning-view, .time-view .overlap-overlay { padding: 8px; }
+      .warning-view > .popup-frame, .time-view .overlap-box { padding: 10px; }
+      .time-view .controls-row { padding: 0; }
+    }
+    .popup-header, #warningHeader, #overlapHeader { display: none !important; }
+    .shift-box, .popup-detail, .warning-view .detail { text-align: center !important; }
+    .warning-view.overlap, .time-view:has(.overlap-overlay.active) { max-width: none !important; width: 100%; padding: 6px 8px; }
+    .warning-view.overlap > .popup-frame, .time-view .overlap-box { max-width: none !important; width: 100%; }
+    .time-view .overlap-overlay.active { left: 0; right: 0; }
+    .leave-title { font-size: 14px; font-weight: 800; line-height: 18px; color: var(--popup-error); text-transform: uppercase; }
+    .leave-gap { height: 10px; }
+
+    /* Annual Leave 2-Stage Dialog */
+    .al-frame {
+      background: #ffffff;
+      border: 1px solid #dadce0;
+      border-top: 4px solid var(--al-color);
+      border-radius: 8px;
+      padding: 14px;
+      box-shadow: var(--popup-shadow);
+      text-align: center;
+    }
+    .al-header {
+      margin-bottom: 10px;
+    }
+    .al-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--al-color);
+    }
+    .al-sub {
+      font-size: 11px;
+      color: #5f6368;
+      margin-top: 2px;
+      font-weight: 600;
+    }
+    .al-prompt {
+      font-size: 13px;
+      font-weight: 700;
+      color: #202124;
+      margin-bottom: 8px;
+    }
+    .al-hours-input {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 18px;
+      font-weight: 700;
+      text-align: center;
+      border: 2px solid #dadce0;
+      border-radius: 8px;
+      outline: none;
+      color: #202124;
+      background: #f8f9fa;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .al-hours-input:focus {
+      border-color: var(--al-color);
+      background: #ffffff;
+    }
+    .al-btn-primary {
+      width: 100%;
+      min-height: 36px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: none;
+      background: var(--al-color);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .al-btn-primary:hover {
+      opacity: 0.92;
+    }
+    .al-error {
+      font-size: 11px;
+      color: #d93025;
+      font-weight: 600;
+      min-height: 16px;
+      margin-top: 6px;
+    }
+    .al-step-prompt {
+      font-size: 12px;
+      font-weight: 700;
+      color: #3c4043;
+      margin-bottom: 6px;
+    }
+    .al-cal-wrap {
+      background: #f8f9fa;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .al-cal-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .al-cal-month {
+      font-size: 13px;
+      font-weight: 700;
+      color: #202124;
+    }
+    .al-cal-nav-btn {
+      width: 28px;
+      height: 26px;
+      border: 1px solid #dadce0;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #3c4043;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .al-cal-nav-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    .al-cal-weekdays, .al-cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+    }
+    .al-cal-weekdays div {
+      font-size: 10px;
+      font-weight: 700;
+      color: #5f6368;
+      padding: 2px 0;
+      text-align: center;
+    }
+    .al-day {
+      height: 30px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #202124;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .al-day:hover:not(:disabled) {
+      background: var(--al-soft);
+      color: var(--al-color);
+      border-color: var(--al-color);
+    }
+    .al-day.empty {
+      background: transparent;
+      cursor: default;
+      pointer-events: none;
+    }
+    .al-day.out-of-cycle, .al-day:disabled {
+      background: #eceff1;
+      color: #b0bec5;
+      cursor: default;
+    }
+    .al-day.in-range {
+      background: var(--al-soft);
+      color: var(--al-color);
+      font-weight: 700;
+    }
+    .al-day.edge {
+      background: var(--al-color) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+    }
+    .al-summary-bar {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--al-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .al-edit-hours {
+      font-size: 11px;
+      color: #5f6368;
+      text-decoration: underline;
+      cursor: pointer;
+      font-weight: 600;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    .al-edit-hours:hover {
+      color: #202124;
+    }
+    .al-footer {
+      margin-top: 6px;
+      text-align: center;
+    }
+
+    /* Mobile & Compact Viewport Responsiveness (Portrait + Landscape) */
+    @media (max-width: 420px) {
+      .warning-view, .time-view, .al-view {
+        max-width: 100%;
+        min-height: auto;
+        padding: 10px;
+      }
+      .time-view .time-boxes, .al-view .time-boxes {
+        gap: 6px;
+      }
+      .time-view .time-card, .al-view .time-card {
+        flex: 1;
+        min-width: 0;
+        min-height: 48px;
+        padding: 8px 6px;
+      }
+      .time-view .time-card .val {
+        font-size: 15px;
+      }
+      .time-view .controls-row {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 0;
+      }
+      .time-view .ampm-btn {
+        min-width: 64px;
+        min-height: 44px;
+        padding: 10px 18px;
+        font-size: 16px;
+      }
+      .time-view .clock-container {
+        width: min(220px, calc(100vw - 44px));
+        height: min(220px, calc(100vw - 44px));
+      }
+      .warning-view select {
+        font-size: 16px;
+        min-height: 44px;
+      }
+      .al-hours-input {
+        font-size: 18px;
+        min-height: 46px;
+      }
+      .al-btn-primary,
+      .popup-actions button,
+      .warning-view #picker button,
+      .warning-view button,
+      .time-view .overlap-btn {
+        min-height: 44px;
+        padding: 10px 12px;
+        font-size: 13px;
+      }
+      .al-cal-nav-btn {
+        width: 38px;
+        height: 36px;
+        font-size: 16px;
+      }
+      .al-day {
+        height: 36px;
+        font-size: 13px;
+      }
+      .time-view .cancel-link, .al-view .cancel-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 36px;
+        padding: 6px 14px;
+        font-size: 13px;
+      }
+    }
+    @media (max-height: 500px) and (orientation: landscape) {
+      .warning-view, .time-view, .al-view {
+        max-width: 100%;
+        min-height: auto;
+        padding: 6px 12px;
+      }
+      .time-view .header, .al-header {
+        margin-bottom: 4px;
+      }
+      .time-view .time-boxes, .al-view .time-boxes {
+        margin-bottom: 4px;
+      }
+      .time-view .controls-row {
+        margin-bottom: 4px;
+      }
+      .time-view .clock-container {
+        width: 184px;
+        height: 184px;
+      }
+      .al-day {
+        height: 30px;
+      }
+    }
+  </style>
+<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
+<body>
+  <section id="warningView" class="warning-view" hidden>
+    <div class="popup-frame">
+      <div class="popup-header" id="warningHeader"></div>
+      <div class="popup-icon" id="icon"></div>
+      <div class="popup-title" id="title"></div>
+      <div class="popup-message" id="msg"></div>
+      <div id="details"></div>
+      <div id="picker" class="hidden">
+        <div class="detail"><div class="l">New shift type</div><select id="shiftSelect"></select></div>
+        <div class="popup-actions">
+          <button class="primary" id="confirmChange" type="button">Confirm Shift Type</button>
+          <button class="ghost" id="back" type="button">Back</button>
+        </div>
+      </div>
+      <div class="popup-actions" id="actions"></div>
+      <div class="popup-status" id="status"></div>
+    </div>
+  </section>
+
+  <section id="alView" class="al-view" hidden>
+    <div class="al-frame">
+      <div class="al-header">
+        <div class="al-title">&#x1F334; Annual Leave</div>
+        <div class="al-sub" id="alCycleSub"></div>
+      </div>
+
+      <div id="alStage1">
+        <div class="al-prompt">Enter Annual Leave Hours</div>
+        <input id="alHoursInput" class="al-hours-input" type="number" inputmode="decimal" step="0.25" min="0.25" placeholder="e.g. 80" autocomplete="off">
+        <div class="al-error" id="alErr1"></div>
+        <button type="button" class="al-btn-primary" id="alContinueBtn" onclick="alContinue()">Continue</button>
+        <div class="al-footer">
+          <span class="cancel-link" onclick="alCancel()">Cancel</span>
+        </div>
+      </div>
+
+      <div id="alStage2" hidden>
+        <div class="time-boxes">
+          <div class="time-card" id="alStartCard" onclick="alFocusField('start')">
+            <div class="tag">Start Date</div>
+            <div class="val" id="alStartVal">-</div>
+          </div>
+          <div class="arrow">&#x2794;</div>
+          <div class="time-card active" id="alEndCard" onclick="alFocusField('end')">
+            <div class="tag">End Date</div>
+            <div class="val" id="alEndVal">Select date</div>
+          </div>
+        </div>
+        <div class="al-step-prompt" id="alStepPrompt">Select End Date</div>
+        <div class="al-cal-wrap">
+          <div class="al-cal-nav">
+            <button type="button" class="al-cal-nav-btn" id="alPrevMonth" onclick="alShiftMonth(-1)">&#x2039;</button>
+            <div class="al-cal-month" id="alCalMonth"></div>
+            <button type="button" class="al-cal-nav-btn" id="alNextMonth" onclick="alShiftMonth(1)">&#x203A;</button>
+          </div>
+          <div class="al-cal-weekdays">
+            <div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div><div>Su</div>
+          </div>
+          <div class="al-cal-days" id="alCalDays"></div>
+        </div>
+        <div class="al-summary-bar">
+          <span id="alHoursSummary"></span>
+          <button type="button" class="al-edit-hours" onclick="alBackToHours()">Edit Hours</button>
+        </div>
+        <div class="al-error" id="alErr2"></div>
+        <div class="al-footer">
+          <span class="cancel-link" onclick="alCancel()">Cancel</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="timeView" class="time-view" hidden>
+    <div class="overlap-overlay" id="overlapOverlay">
+      <div class="overlap-box popup-frame">
+        <div class="popup-header" id="overlapHeader"></div>
+        <div class="popup-icon" id="overlapIcon">&#x26A0;&#xFE0F;</div>
+        <div class="overlap-alert" id="overlapAlert">SHIFT OVERLAP DETECTED!</div>
+        <div id="overlapConflict"></div>
+        <div id="overlapProposed"></div>
+        <div class="popup-message" id="overlapMessageBlack"></div>
+        <div class="popup-actions">
+          <button type="button" class="btn-change-time" id="overlapChangeBtn" onclick="closeOverlapDialog()">Change Shift</button>
+          <button type="button" class="btn-override" onclick="confirmOverride()">Overwrite Conflicting Shift</button>
+          <button type="button" class="btn-cancel" onclick="cancel()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="header">
+      <div class="shift-title" id="shiftTitle"><span id="shiftName"></span></div>
+      <div class="date-sub"><span id="shiftDate"></span></div>
+    </div>
+
+    <div class="time-boxes">
+      <div class="time-card active" id="startCard" onclick="startCardTap()" ondblclick="startCardRegister()">
+        <div class="tag">Start Time</div>
+        <div class="val" id="startVal">07:00 AM</div>
+      </div>
+      <div class="arrow" onclick="jumpToStage('end_hour')">&#x2794;</div>
+      <div class="time-card" id="endCard" onclick="endCardTap()" ondblclick="endCardRegister()">
+        <div class="tag">End Time</div>
+        <div class="val" id="endVal">07:00 PM</div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="step-prompt" id="stepPrompt">1. Select Start Hour</div>
+      <div class="ampm-toggle" id="ampmToggle">
+        <button class="ampm-btn active" id="btnAM" onclick="setAmPm('AM')">AM</button>
+        <button class="ampm-btn" id="btnPM" onclick="setAmPm('PM')">PM</button>
+      </div>
+    </div>
+
+    <div class="clock-container" id="clockContainer">
+      <div class="clock-center-dot"></div>
+      <div class="clock-hand" id="clockHand"><div class="clock-hand-end"></div></div>
+      <div id="clockNumbers"></div>
+    </div>
+
+    <div class="footer-bar">
+      <div class="duration-text" id="durationText">Shift: 12 hours</div>
+      <div class="error-msg" id="errorMsg"></div>
+      <div class="clock-action-bar">
+        <span class="cancel-link" onclick="cancel()">Cancel</span>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const CONFIG = {
+      warning: <?!= JSON.stringify(typeof payload !== 'undefined' ? (typeof payload === 'string' ? JSON.parse(payload) : payload) : null).replace(/</g, '\\u003c') ?>,
+      al: <?!= JSON.stringify(typeof alPayload !== 'undefined' ? (typeof alPayload === 'string' ? JSON.parse(alPayload) : alPayload) : null).replace(/</g, '\\u003c') ?>,
+      token: <?!= JSON.stringify(typeof token !== 'undefined' ? token : null).replace(/</g, '\\u003c') ?>,
+      shift: <?!= JSON.stringify(typeof shift !== 'undefined' ? shift : '').replace(/</g, '\\u003c') ?>,
+      dateLabel: <?!= JSON.stringify(typeof dateLabel !== 'undefined' ? dateLabel : '').replace(/</g, '\\u003c') ?>,
+      existingShift: <?!= JSON.stringify(typeof existingShift !== 'undefined' ? existingShift : null).replace(/</g, '\\u003c') ?>,
+      skipInitialConflict: <?!= JSON.stringify(typeof skipInitialConflict !== 'undefined' ? !!skipInitialConflict : false) ?>
+    };
+    CONFIG.isWarning = !!CONFIG.warning;
+    CONFIG.isAL = !CONFIG.isWarning && !!CONFIG.al;
+    document.getElementById('warningView').hidden = !CONFIG.isWarning;
+    document.getElementById('alView').hidden = !CONFIG.isAL;
+    document.getElementById('timeView').hidden = CONFIG.isWarning || CONFIG.isAL;
+
+    const PopupSize = (() => {
+      let lastSize = '';
+      function resize() {
+        const overlay = document.getElementById('overlapOverlay');
+        const statusMode = CONFIG.isWarning || (!CONFIG.isAL && overlay.classList.contains('active'));
+        const frame = CONFIG.isWarning
+          ? document.querySelector('#warningView > .popup-frame')
+          : CONFIG.isAL
+            ? document.querySelector('#alView > .al-frame')
+            : statusMode ? overlay.querySelector('.popup-frame') : document.getElementById('timeView');
+        document.title = CONFIG.isAL ? 'Annual Leave' : (statusMode ? 'Shift Overlap Warning' : 'Pay Calculator — Shift Dialog');
+        const isWaitView = CONFIG.isWarning && document.getElementById('warningView').classList.contains('wait');
+        const baseWidth = isWaitView ? 260 : statusMode ? 270 : CONFIG.isAL ? 360 : 400;
+        const vw = window.innerWidth || baseWidth;
+        const width = vw > 180 ? Math.min(baseWidth, vw) : baseWidth;
+        const isCompact = vw <= 420 || (window.innerHeight && window.innerHeight <= 500);
+        const minHeight = isWaitView ? 150 : statusMode ? 200 : CONFIG.isAL ? 240 : (isCompact ? 340 : 445);
+        const height = Math.max(minHeight, Math.ceil(frame.getBoundingClientRect().height) + (statusMode || CONFIG.isAL ? 18 : 0));
+        const key = width + ':' + height;
+        if (key === lastSize) return;
+        lastSize = key;
+        const host = typeof google !== 'undefined' && google.script && google.script.host;
+        if (!host) return;
+        try {
+          if (typeof host.setWidth === 'function' && (!statusMode || isWaitView)) host.setWidth(width);
+          if (typeof host.setHeight === 'function') host.setHeight(height);
+        } catch (error) { /* Ignore outside Apps Script host. */ }
+      }
+      const observer = new MutationObserver(() => requestAnimationFrame(resize));
+      observer.observe(document.body, {
+        subtree: true, childList: true, characterData: true,
+        attributes: true, attributeFilter: ['class', 'hidden']
+      });
+      if (typeof ResizeObserver !== 'undefined') {
+        const layoutObserver = new ResizeObserver(() => requestAnimationFrame(resize));
+        document.querySelectorAll('.popup-frame, .al-frame, #timeView').forEach(el => layoutObserver.observe(el));
+      }
+      window.addEventListener('resize', resize);
+      requestAnimationFrame(resize);
+      return { resize };
+    })();
+
+    const PopupUI = (() => {
+      function wording(text) {
+        return String(text == null ? '' : text).replace(/proposed shift/gi, 'Selected Shift').replace(/overwrite existing shift/gi, 'Overwrite Conflicting Shift').replace(/override/gi, word =>
+          word === word.toUpperCase() ? 'OVERWRITE' : word[0] === 'O' ? 'Overwrite' : 'overwrite');
+      }
+      const icons = { day: '☀️', sleep: '🌙', waking: '🌓', training: '💻', bank: '🏦', leave: '🌴' };
+      function kind(name) {
+        const s = String(name || '').toLowerCase();
+        if (/training|meeting/.test(s)) return 'training';
+        if (/holiday|bank/.test(s)) return 'bank';
+        if (/annual|leave/.test(s)) return 'leave';
+        if (/sleep/.test(s)) return 'sleep';
+        if (/waking|night/.test(s)) return 'waking';
+        return 'day';
+      }
+      function nameWithIcon(name) {
+        return /[☀🌙🌑🌓🟢💻🔵🏦🌴]/u.test(name || '') ? name : icons[kind(name)] + ' ' + name;
+      }
+      function noYear(d) {
+        return String(d == null ? '' : d).replace(/[,\s]+(?:19|20)\d{2}\b/g, '').replace(/\b(?:19|20)\d{2}[,\s]+/g, '').trim();
+      }
+      function stripYears(t) { return noYear(t); }
+      function box(container, label, data, opts) {
+        opts = opts || {};
+        const el = document.createElement('div'); el.className = 'shift-box'; el.dataset.shift = kind(data.shift || data.name);
+        const tag = document.createElement('div'); tag.className = 'shift-label'; tag.textContent = label;
+        const desc = document.createElement('div'); desc.className = 'shift-description';
+        const date = opts.noDate ? '' : noYear(data.dateLabel || data.date || '');
+        desc.textContent = nameWithIcon(noYear(data.shift || data.name || 'Shift')) + (date ? ' → ' + date : '');
+        el.append(tag, desc);
+        const t = opts.noTime ? '' : cleanTime(data.time);
+        if (t) {
+          const time = document.createElement('div'); time.className = 'shift-hours';
+          time.textContent = t;
+          el.appendChild(time);
+        }
+        container.appendChild(el); return el;
+      }
+      function cleanTime(t) {
+        const m = String(t || '').match(/\d{1,2}:\d{2}\s*(?:am|pm)?\s*[-–—]\s*\d{1,2}:\d{2}\s*(?:am|pm)?/i);
+        return (m ? m[0] : String(t || '')).replace(/\s*[-–—]\s*/, ' - ').toUpperCase().trim();
+      }
+      function isNight(name) { const k = kind(name); return k === 'sleep' || k === 'waking'; }
+      function scenario(conflictName, selectedName) {
+        const c = kind(conflictName), p = kind(selectedName);
+        if (c === 'leave') {
+          return {
+            mode: 'leaveBooked',
+            title: 'ANNUAL LEAVE ALREADY BOOKED',
+            message: "You can't work while on leave.",
+            change: null
+          };
+        }
+        if (p === 'leave') {
+          return {
+            mode: 'leaveSelected',
+            title: 'SHIFT OVERLAP DETECTED!',
+            message: 'Shifts cannot overlap.',
+            change: 'Change Shift',
+            changeAction: 'cancel'
+          };
+        }
+        if (isNight(conflictName) && isNight(selectedName)) {
+          return {
+            mode: 'night',
+            title: 'NIGHT SHIFT OVERLAP',
+            message: 'Only one Night shift is permitted per date.',
+            change: 'Change Shift',
+            changeAction: 'cancel'
+          };
+        }
+        var t = 'SHIFT TIME OVERLAP';
+        if (p === 'day' && c === 'day') t = 'DAY SHIFT OVERLAP';
+        else if (p === 'bank' || c === 'bank') t = 'BANK HOLIDAY SHIFT OVERLAP';
+        return {
+          mode: 'normal',
+          title: t,
+          message: 'Shifts cannot overlap.',
+          change: 'Change Shift Time',
+          changeAction: 'change_time'
+        };
+      }
+      function overlapText(proposedName, conflictName) { return scenario(conflictName, proposedName); }
+      function heading(iconEl, titleEl, sc) {
+        if (sc.mode === 'leaveBooked') {
+          iconEl.textContent = '🌴';
+          titleEl.replaceChildren();
+          ['ANNUAL LEAVE ALREADY', 'BOOKED'].forEach(function (t) { const d = document.createElement('div'); d.className = 'leave-title'; d.textContent = t; titleEl.appendChild(d); });
+          const g = document.createElement('div'); g.className = 'leave-gap'; titleEl.appendChild(g);
+        } else {
+          iconEl.textContent = '⚠️';
+          titleEl.textContent = 'SHIFT OVERLAP DETECTED!';
+        }
+      }
+      const OVERWRITE_LABEL = 'Overwrite Conflicting Shift';
+      function normalize(data, fallbackDate) {
+        return typeof data === 'string' ? { shift: data, dateLabel: fallbackDate } : Object.assign({ dateLabel: fallbackDate }, data || {});
+      }
+      function detail(container, x) {
+        const label = PopupUI.wording(x.label || ''); const value = PopupUI.wording(x.value);
+        const recognized = /sleep|waking|training|meeting|annual|leave|bank|holiday|\bday\b/i.test(value);
+        if (recognized) {
+          const match = value.match(/\d{1,2}:\d{2}\s*(?:am|pm)?\s*[-–—]\s*\d{1,2}:\d{2}\s*(?:am|pm)?/i);
+          const hours = value.match(/\d+(?:\.\d+)?\s*(?:hours?|hrs?|mins?|minutes?)/i);
+          const item = box(container, label, { shift: value, time: match ? match[0] : '', duration: hours ? hours[0] : '' });
+          item.querySelector('.shift-description').textContent = nameWithIcon(value.replace(match ? match[0] : '', '').replace(hours ? hours[0] : '', '').trim());
+        } else {
+          const el = document.createElement('div'); el.className = 'popup-detail';
+          const l = document.createElement('div'); l.className = 'l'; l.textContent = label;
+          const v = document.createElement('div'); v.className = 'v'; v.textContent = value;
+          if (/time|hours|duration/i.test(label)) { el.className = 'shift-box'; v.className = 'shift-hours'; }
+          el.append(l, v); container.appendChild(el);
+        }
+      }
+      return { box, kind, nameWithIcon, normalize, detail, wording, isNight, overlapText, scenario, heading, noYear, stripYears, OVERWRITE_LABEL };
+    })();
+
+(function () {
+    var D = CONFIG.warning;
+    if (!CONFIG.isWarning) return;
+    var ICONS = { overlap: '⚠️', leave: '🌴', night: '🌙', limit: '⛔', info: 'ℹ️', error: '❗' };
+    var busy = false;
+    var isWait = D.type !== 'overlap' && /please\s*wait|still being processed/i.test((D.title || '') + ' ' + (D.message || ''));
+    if (isWait) {
+      D.title = 'PLEASE WAIT';
+      D.message = 'The request is still being processed. Nothing has changed. Please try again in a moment.';
+      D.buttons = [{ id: 'ok', label: 'OK', style: 'primary' }];
+      D.details = []; D.proposedShift = D.selectedShift = D.currentShift = D.shift = D.conflictingShift = D.existingShift = null;
+      CONFIG.shift = '';
+    }
+    document.getElementById('warningView').className = 'warning-view ' + (isWait ? 'wait' : (D.type || 'info'));
+    document.getElementById('icon').textContent = isWait ? '⏳' : (ICONS[D.type] || '⚠️');
+    document.getElementById('title').textContent = D.type === 'overlap' ? 'SHIFT OVERLAP DETECTED!' : PopupUI.wording(D.title || 'Warning');
+    document.getElementById('msg').textContent = PopupUI.noYear(PopupUI.wording(D.message || ''));
+    if (isWait) {
+      var x = document.createElement('button'); x.type = 'button'; x.className = 'wait-close'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕';
+      x.onclick = function () { google.script.host.close(); };
+      document.querySelector('#warningView > .popup-frame').prepend(x);
+    }
+    if (D.dateLabel) D.dateLabel = PopupUI.noYear(D.dateLabel);
+    CONFIG.dateLabel = PopupUI.noYear(CONFIG.dateLabel);
+    const proposed = PopupUI.normalize(D.proposedShift || D.selectedShift || D.currentShift || D.shift || CONFIG.shift, D.dateLabel || CONFIG.dateLabel);
+    var conflicting = D.conflictingShift || D.existingShift || D.conflict || D.existing || CONFIG.existingShift || null;
+    if (D.type === 'overlap' && D.details && D.details.length) {
+      D.details.forEach(function (x) {
+        var l = String(x.label || ''), v = String(x.value || '');
+        if (!conflicting && /existing|conflict/i.test(l)) conflicting = { shift: v, time: v };
+        else if (/selected|proposed|new/i.test(l) && typeof proposed === 'object' && !proposed.time) proposed.time = v;
+      });
+    }
+    const warningHeader = document.getElementById('warningHeader');
+    function updateWarningHeader(name) {
+      warningHeader.textContent = name ? PopupUI.nameWithIcon(name) + (proposed.dateLabel ? ' — ' + proposed.dateLabel : '') : '';
+    }
+    updateWarningHeader(proposed.shift || proposed.name);
+    const conflictName = conflicting ? (typeof conflicting === 'string' ? conflicting : (conflicting.shift || conflicting.name)) : '';
+    var ovText = PopupUI.scenario(conflictName, proposed.shift || proposed.name);
+    var boxOpts = ovText.mode === 'night' ? { noDate: true, noTime: true } : {};
+    if (D.type === 'overlap') {
+      const messageEl = document.getElementById('msg');
+      document.getElementById('details').after(messageEl);
+      messageEl.textContent = ovText.message;
+      PopupUI.heading(document.getElementById('icon'), document.getElementById('title'), ovText);
+    }
+    document.getElementById('shiftSelect').addEventListener('change', function () { updateWarningHeader(this.value); });
+
+    var det = document.getElementById('details');
+    if (conflicting) PopupUI.box(det, 'Conflicting Shift', PopupUI.normalize(conflicting, proposed.dateLabel), boxOpts);
+    if (proposed.shift || proposed.name) PopupUI.box(det, 'Selected Shift', proposed, boxOpts);
+    if (D.type !== 'overlap') (D.details || []).forEach(function (x) { PopupUI.detail(det, x); });
+
+    var buttons = D.buttons && D.buttons.length ? D.buttons.slice() : [{ id: 'ok', label: 'OK', style: 'primary' }];
+    if (D.type === 'overlap') {
+      if (ovText.mode === 'leaveBooked') buttons = buttons.filter(function (b) { return !/change/i.test(b.id); });
+      if (D.token && !buttons.some(function (b) { return b.id === 'cancel'; })) buttons.push({ id: 'cancel', label: 'Cancel', style: 'ghost' });
+      var rank = function (b) { return /change/i.test(b.id) ? 0 : b.id === 'cancel' ? 2 : 1; };
+      buttons.sort(function (a, b) { return rank(a) - rank(b); });
+    }
+    var actions = document.getElementById('actions');
+    buttons.forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = b.style || 'primary'; btn.textContent = D.type === 'overlap' && /override|overwrite/i.test(b.label) ? PopupUI.OVERWRITE_LABEL : D.type === 'overlap' && b.id === 'cancel' ? 'Cancel' : PopupUI.wording(b.label);
+      if (D.type === 'overlap' && /change/i.test(b.id)) {
+        btn.textContent = ovText.change;
+        const theme = PopupUI.kind(proposed.shift || proposed.name);
+        const colors = { day: 'day', sleep: 'sleep', waking: 'waking', training: 'training', bank: 'bank', leave: 'leave' };
+        btn.style.background = 'var(--' + colors[theme] + '-bg)';
+        btn.style.color = 'var(--' + colors[theme] + '-ink)';
+      }
+      btn.onclick = function () { act(b.id); };
+      actions.appendChild(btn);
+    });
+
+    if (D.shiftOptions) {
+      var sel = document.getElementById('shiftSelect');
+      D.shiftOptions.forEach(function (o) {
+        var op = document.createElement('option'); op.value = o; op.textContent = o;
+        if (o === D.currentShift) op.selected = true;
+        sel.appendChild(op);
+      });
+    }
+
+    function setDisabled(v) {
+      Array.prototype.forEach.call(document.querySelectorAll('button'), function (b) { b.disabled = v; });
+    }
+
+    function act(id) {
+      if (busy) return;
+      if (!D.token || id === 'ok') { google.script.host.close(); return; }
+      if (id === 'change' && D.shiftOptions) {
+        document.getElementById('actions').classList.add('hidden');
+        document.getElementById('picker').classList.remove('hidden');
+        return;
+      }
+      send(id, null);
+    }
+
+    document.getElementById('back').onclick = function () {
+      document.getElementById('picker').classList.add('hidden');
+      document.getElementById('actions').classList.remove('hidden');
+    };
+    document.getElementById('confirmChange').onclick = function () {
+      send('change', document.getElementById('shiftSelect').value);
+    };
+
+    function send(id, extra) {
+      busy = true; setDisabled(true);
+      document.getElementById('status').textContent = id === 'cancel' ? '' : 'Saving…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok === false) {
+            busy = false; setDisabled(false);
+            document.getElementById('status').textContent = PopupUI.wording(res.message || 'Nothing was changed.');
+            return;
+          }
+          if (!(res && res.opened)) google.script.host.close();
+        })
+        .withFailureHandler(function (err) {
+          busy = false; setDisabled(false);
+          document.getElementById('status').textContent = 'Error: ' + PopupUI.wording(err && err.message ? err.message : err) + ' Nothing was changed.';
+        })
+        .resolveWarning(D.token, id, extra);
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') act(D.token ? 'cancel' : 'ok');
+    });
+})();
+
+(function () {
+    if (!CONFIG.isAL) return;
+    const AL = CONFIG.al;
+    const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    const cycleStartKey = AL.cycleStartKey || '';
+    const cycleEndKey = AL.cycleEndKey || '';
+    let alHours = 0;
+    let alStartKey = AL.defaultStartKey || cycleStartKey;
+    if (alStartKey < cycleStartKey || alStartKey > cycleEndKey) alStartKey = cycleStartKey;
+    let alEndKey = '';
+    let alFocus = 'end';
+    let alBusy = false;
+
+    const months = [];
+    if (cycleStartKey && cycleEndKey) {
+      const s = parseKey(cycleStartKey);
+      const e = parseKey(cycleEndKey);
+      let curY = s.getFullYear(), curM = s.getMonth();
+      while (curY < e.getFullYear() || (curY === e.getFullYear() && curM <= e.getMonth())) {
+        months.push({ year: curY, month: curM });
+        curM++;
+        if (curM > 11) { curM = 0; curY++; }
+      }
+    }
+    const startObj = parseKey(alStartKey);
+    let monthIdx = months.findIndex(m => m.year === startObj.getFullYear() && m.month === startObj.getMonth());
+    if (monthIdx < 0) monthIdx = 0;
+
+    document.getElementById('alCycleSub').textContent = AL.cycleLabel || (shortNoYear(cycleStartKey) + ' – ' + shortNoYear(cycleEndKey));
+    const hoursInput = document.getElementById('alHoursInput');
+    const err1El = document.getElementById('alErr1');
+    const err2El = document.getElementById('alErr2');
+    const stage1El = document.getElementById('alStage1');
+    const stage2El = document.getElementById('alStage2');
+    const startCardEl = document.getElementById('alStartCard');
+    const endCardEl = document.getElementById('alEndCard');
+    const startValEl = document.getElementById('alStartVal');
+    const endValEl = document.getElementById('alEndVal');
+    const stepPromptEl = document.getElementById('alStepPrompt');
+    const calMonthEl = document.getElementById('alCalMonth');
+    const calDaysEl = document.getElementById('alCalDays');
+    const prevBtn = document.getElementById('alPrevMonth');
+    const nextBtn = document.getElementById('alNextMonth');
+    const summaryEl = document.getElementById('alHoursSummary');
+
+    function parseKey(k) {
+      const p = String(k || '').split('-');
+      return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12, 0, 0, 0);
+    }
+    function makeKey(y, m, d) {
+      return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+    }
+    function shortNoYear(k) {
+      if (!k) return 'Select date';
+      const d = parseKey(k);
+      if (isNaN(d.getTime())) return 'Select date';
+      return DAYS_SHORT[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS_SHORT[d.getMonth()];
+    }
+    function formatNum(n) {
+      return String(Math.round(n * 100) / 100);
+    }
+
+    function renderStage2() {
+      startValEl.textContent = shortNoYear(alStartKey);
+      endValEl.textContent = alEndKey ? shortNoYear(alEndKey) : 'Select date';
+      startCardEl.classList.toggle('active', alFocus === 'start');
+      endCardEl.classList.toggle('active', alFocus === 'end');
+      stepPromptEl.textContent = alFocus === 'start' ? '1. Select Start Date' : '2. Select End Date';
+      summaryEl.textContent = 'Hours: ' + formatNum(alHours) + ' hrs';
+      err2El.textContent = '';
+
+      const mInfo = months[monthIdx] || { year: startObj.getFullYear(), month: startObj.getMonth() };
+      calMonthEl.textContent = MONTHS_LONG[mInfo.month] + ' ' + mInfo.year;
+      prevBtn.disabled = monthIdx <= 0;
+      nextBtn.disabled = monthIdx >= months.length - 1;
+
+      calDaysEl.innerHTML = '';
+      const firstDay = new Date(mInfo.year, mInfo.month, 1, 12, 0, 0, 0);
+      const offset = (firstDay.getDay() + 6) % 7; // Monday-first
+      const daysInMonth = new Date(mInfo.year, mInfo.month + 1, 0, 12, 0, 0, 0).getDate();
+
+      for (let i = 0; i < offset; i++) {
+        const blank = document.createElement('div');
+        blank.className = 'al-day empty';
+        calDaysEl.appendChild(blank);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const key = makeKey(mInfo.year, mInfo.month, d);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'al-day';
+        btn.textContent = String(d);
+        const inCycle = (!cycleStartKey || key >= cycleStartKey) && (!cycleEndKey || key <= cycleEndKey);
+        const disabledForEnd = (alFocus === 'end' && alStartKey && key < alStartKey);
+
+        if (!inCycle || disabledForEnd) {
+          btn.disabled = true;
+          btn.classList.add('out-of-cycle');
+        } else {
+          if (key === alStartKey || (alEndKey && key === alEndKey)) {
+            btn.classList.add('edge');
+          } else if (alEndKey && key > alStartKey && key < alEndKey) {
+            btn.classList.add('in-range');
+          }
+          btn.onclick = function () { onDateTap(key); };
+        }
+        calDaysEl.appendChild(btn);
+      }
+      PopupSize.resize();
+    }
+
+    function onDateTap(key) {
+      if (alBusy) return;
+      err2El.textContent = '';
+      if (alFocus === 'start') {
+        alStartKey = key;
+        if (alEndKey && alEndKey < alStartKey) alEndKey = '';
+        alFocus = 'end';
+        renderStage2();
+        return;
+      }
+      if (key < alStartKey) {
+        err2El.textContent = 'End Date cannot be before Start Date.';
+        return;
+      }
+      alEndKey = key;
+      renderStage2();
+      submitAnnualLeave();
+    }
+
+    function submitAnnualLeave() {
+      if (alBusy) return;
+      alBusy = true;
+      stepPromptEl.textContent = 'Saving Annual Leave…';
+      try {
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.ok === false) {
+              alBusy = false;
+              alEndKey = '';
+              stepPromptEl.textContent = '2. Select End Date';
+              err2El.textContent = (res && res.message) ? res.message : 'Could not save Annual Leave.';
+              return;
+            }
+            try { google.script.run.processStagedAnnualLeave(AL.token); } catch (eRun) {}
+            google.script.host.close();
+          })
+          .withFailureHandler(function (err) {
+            alBusy = false;
+            alEndKey = '';
+            stepPromptEl.textContent = '2. Select End Date';
+            err2El.textContent = 'Error: ' + (err && err.message ? err.message : err);
+          })
+          .stageAnnualLeave(AL.token, alHours, alStartKey, alEndKey);
+      } catch (e) {
+        google.script.host.close();
+      }
+    }
+
+    function alContinue() {
+      const val = parseFloat(String(hoursInput.value || '').trim());
+      if (!isFinite(val) || val <= 0) {
+        err1El.textContent = 'Please enter valid Annual Leave hours greater than 0.';
+        hoursInput.focus();
+        return;
+      }
+      err1El.textContent = '';
+      alHours = Math.round(val * 100) / 100;
+      stage1El.hidden = true;
+      stage2El.hidden = false;
+      alFocus = 'end';
+      const sObj = parseKey(alStartKey);
+      const idx = months.findIndex(m => m.year === sObj.getFullYear() && m.month === sObj.getMonth());
+      if (idx >= 0) monthIdx = idx;
+      renderStage2();
+    }
+
+    function alFocusField(mode) {
+      if (alBusy) return;
+      alFocus = mode === 'start' ? 'start' : 'end';
+      renderStage2();
+    }
+
+    function alShiftMonth(delta) {
+      if (alBusy) return;
+      const next = monthIdx + delta;
+      if (next < 0 || next >= months.length) return;
+      monthIdx = next;
+      renderStage2();
+    }
+
+    function alBackToHours() {
+      if (alBusy) return;
+      stage2El.hidden = true;
+      stage1El.hidden = false;
+      err1El.textContent = '';
+      PopupSize.resize();
+      setTimeout(() => hoursInput.focus(), 20);
+    }
+
+    function alCancel() {
+      if (alBusy) return;
+      try { google.script.run.cancelAnnualLeave(AL.token); } catch (e) {}
+      google.script.host.close();
+    }
+
+    hoursInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); alContinue(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') alCancel();
+    });
+
+    Object.assign(window, { alContinue, alFocusField, alShiftMonth, alBackToHours, alCancel });
+    setTimeout(() => hoursInput.focus(), 30);
+    PopupSize.resize();
+})();
+
+(function () {
+    if (CONFIG.isWarning || CONFIG.isAL) return;
+    const TOKEN = CONFIG.token;
+    const SHIFT_NAME = CONFIG.shift;
+    const EXISTING_SHIFT = CONFIG.existingShift;
+    document.getElementById('shiftName').textContent = CONFIG.shift;
+    CONFIG.dateLabel = PopupUI.noYear(CONFIG.dateLabel);
+    document.getElementById('shiftDate').textContent = CONFIG.dateLabel || 'Choose shift start and end times';
+
+    function getShiftHexColor(shift) {
+      const s = String(shift || '').toLowerCase();
+      if (s.includes('training') || s.includes('meeting')) return '#00a933';
+      if (s.includes('holiday') || s.includes('bank')) return '#0a53a8';
+      if (s.includes('annual') || s.includes('leave')) return '#00acc1';
+      if (s.includes('sleep')) return '#614e1c';
+      if (s.includes('waking') || s.includes('night')) return '#3d3d3d';
+      if (s.includes('day')) return '#5f6368';
+      return '#00a933';
+    }
+
+    const SHIFT_HEX = getShiftHexColor(SHIFT_NAME);
+    const IS_NIGHT = /sleep|waking|night/i.test(SHIFT_NAME);
+    function hexToRgba(hex, a) {
+      const n = parseInt(hex.slice(1), 16);
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--shift-color', SHIFT_HEX);
+    rootStyle.setProperty('--clock-green', SHIFT_HEX);
+    rootStyle.setProperty('--clock-green-hover', hexToRgba(SHIFT_HEX, 0.15));
+    rootStyle.setProperty('--clock-green-trans', hexToRgba(SHIFT_HEX, 0.25));
+    function startsAfterMidnight(sMin) { return IS_NIGHT && sMin === 0; }
+    let allowCrossDay = false;
+
+    let stage = 'start_hour';
+    let startHour = IS_NIGHT ? 9 : 7, startMin = 0, startAmPm = IS_NIGHT ? 'PM' : 'AM';
+    let endHour = IS_NIGHT ? 7 : 7, endMin = 0, endAmPm = IS_NIGHT ? 'AM' : 'PM';
+
+    const clockNumbersEl = document.getElementById('clockNumbers');
+    const clockHandEl = document.getElementById('clockHand');
+    const stepPromptEl = document.getElementById('stepPrompt');
+    const startCardEl = document.getElementById('startCard');
+    const endCardEl = document.getElementById('endCard');
+    const startValEl = document.getElementById('startVal');
+    const endValEl = document.getElementById('endVal');
+    const durationTextEl = document.getElementById('durationText');
+    const errorMsgEl = document.getElementById('errorMsg');
+    const btnAM = document.getElementById('btnAM');
+    const btnPM = document.getElementById('btnPM');
+    const overlapOverlayEl = document.getElementById('overlapOverlay');
+    const conflictBoxEl = document.getElementById('overlapConflict');
+    const proposedBoxEl = document.getElementById('overlapProposed');
+    const overlapMessageBlackEl = document.getElementById('overlapMessageBlack');
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+
+    function getFormatted12(h, m, ampm) {
+      return pad2(h) + ':' + pad2(m) + ' ' + ampm;
+    }
+
+    function toMinutes24(h, m, ampm) {
+      let h24 = h % 12;
+      if (ampm === 'PM') h24 += 12;
+      return (h24 * 60) + m;
+    }
+
+    function toTimeString24(h, m, ampm) {
+      let h24 = h % 12;
+      if (ampm === 'PM') h24 += 12;
+      return pad2(h24) + ':' + pad2(m);
+    }
+
+    function parseAllNoteMinutes(str) {
+      if (!str) return [];
+      const re = /(\d{1,2}):(\d{2})\s*(am|pm)?\s*[-–—]\s*(\d{1,2}):(\d{2})\s*(am|pm)?/gi;
+      const out = [];
+      let m;
+      while ((m = re.exec(String(str))) !== null) {
+        let h1 = parseInt(m[1], 10);
+        const m1 = parseInt(m[2], 10);
+        const ampm1 = (m[3] || 'am').toUpperCase();
+        let h2 = parseInt(m[4], 10);
+        const m2 = parseInt(m[5], 10);
+        const ampm2 = (m[6] || 'pm').toUpperCase();
+
+        let min1 = (h1 % 12 + (ampm1 === 'PM' ? 12 : 0)) * 60 + m1;
+        let min2 = (h2 % 12 + (ampm2 === 'PM' ? 12 : 0)) * 60 + m2;
+        if (min2 <= min1) min2 += 24 * 60;
+        out.push({ start: min1, end: min2, label: m[0] });
+      }
+      return out;
+    }
+
+    function checkOverlap(sMin, eMin) {
+      if (!EXISTING_SHIFT || !EXISTING_SHIFT.time) return null;
+      const ranges = parseAllNoteMinutes(EXISTING_SHIFT.time);
+      if (!ranges.length) return null;
+
+      let actualEnd = eMin;
+      if (actualEnd <= sMin) actualEnd += 24 * 60;
+
+      for (let i = 0; i < ranges.length; i++) {
+        const ex = ranges[i];
+        if (sMin < ex.end && actualEnd > ex.start) {
+          return {
+            name: EXISTING_SHIFT.shift || 'Existing Shift',
+            time: ex.label,
+            start: ex.start,
+            end: ex.end
+          };
+        }
+      }
+      return null;
+    }
+
+    function updateCards() {
+      if (stage === 'start_hour' || stage === 'start_min') {
+        startCardEl.classList.add('active');
+        endCardEl.classList.remove('active');
+      } else {
+        startCardEl.classList.remove('active');
+        endCardEl.classList.add('active');
+      }
+
+      startValEl.textContent = getFormatted12(startHour, startMin, startAmPm);
+      endValEl.textContent = getFormatted12(endHour, endMin, endAmPm);
+
+      const sMin = toMinutes24(startHour, startMin, startAmPm);
+      let eMin = toMinutes24(endHour, endMin, endAmPm);
+
+      if (IS_NIGHT && eMin <= sMin) eMin += 24 * 60;
+      if (eMin > sMin) {
+        const diff = eMin - sMin;
+        const hrs = Math.floor(diff / 60);
+        const mins = diff % 60;
+        let durStr = hrs + (hrs === 1 ? ' hour' : ' hours');
+        if (mins > 0) durStr += ', ' + mins + ' mins';
+        let extra = '';
+        if (IS_NIGHT) {
+          extra = eMin >= 24 * 60 ? ' (ends next morning)' : '';
+          if (startsAfterMidnight(sMin)) extra += ' · recorded on the next date';
+        }
+        durationTextEl.textContent = 'Shift: ' + durStr + extra;
+        errorMsgEl.textContent = '';
+      } else {
+        durationTextEl.textContent = '';
+        errorMsgEl.textContent = 'End time must be after start time on the same day';
+      }
+    }
+
+    function updateAmPmButtons() {
+      const currentAmPm = (stage === 'start_hour' || stage === 'start_min') ? startAmPm : endAmPm;
+      if (currentAmPm === 'AM') {
+        btnAM.classList.add('active');
+        btnPM.classList.remove('active');
+      } else {
+        btnAM.classList.remove('active');
+        btnPM.classList.add('active');
+      }
+    }
+
+    function setAmPm(val) {
+      if (stage === 'start_hour' || stage === 'start_min') {
+        startAmPm = val;
+      } else {
+        endAmPm = val;
+      }
+      updateAmPmButtons();
+      updateCards();
+    }
+
+    function endCardRegister() {
+      checkAndSubmit(false);
+    }
+
+    function endCardTap() {
+      if (stage === 'start_hour' || stage === 'start_min') {
+        jumpToStage('end_hour');
+      } else if (stage === 'end_hour') {
+        jumpToStage('end_min');
+      } else {
+        checkAndSubmit(false);
+      }
+    }
+
+    function jumpToStage(s) {
+      stage = s;
+      renderClock();
+    }
+
+    function renderClock() {
+      clockNumbersEl.innerHTML = '';
+      updateCards();
+      updateAmPmButtons();
+
+      const isHour = (stage === 'start_hour' || stage === 'end_hour');
+      const clockBox = document.getElementById('clockContainer');
+      const clockSize = Math.max(168, Math.min(240, (clockBox && clockBox.clientWidth) ? clockBox.clientWidth : 220));
+      const centerX = clockSize / 2;
+      const centerY = clockSize / 2;
+      const radius = Math.round(clockSize * (86 / 220));
+      clockHandEl.style.height = Math.round(clockSize * (78 / 220)) + 'px';
+      let currentVal = 0;
+      let prompt = '';
+
+      if (stage === 'start_hour') {
+        prompt = '1. Select Start Hour';
+        currentVal = startHour;
+      } else if (stage === 'start_min') {
+        prompt = '2. Select Start Minute';
+        currentVal = startMin;
+      } else if (stage === 'end_hour') {
+        prompt = '3. Select End Hour';
+        currentVal = endHour;
+      } else if (stage === 'end_min') {
+        prompt = '4. Select End Minute';
+        currentVal = endMin;
+      }
+      stepPromptEl.textContent = prompt;
+
+      if (isHour) {
+        for (let h = 1; h <= 12; h++) {
+          const angle = (h * 30) - 90;
+          const rad = angle * (Math.PI / 180);
+          const x = centerX + radius * Math.cos(rad);
+          const y = centerY + radius * Math.sin(rad);
+          const el = document.createElement('div');
+          el.className = 'clock-num' + (h === currentVal ? ' selected' : '');
+          el.style.left = x + 'px';
+          el.style.top = y + 'px';
+          el.textContent = h;
+          el.onclick = function() { selectHour(h); };
+          clockNumbersEl.appendChild(el);
+        }
+        const handAngle = currentVal * 30;
+        clockHandEl.style.transform = 'translateX(-50%) rotate(' + handAngle + 'deg)';
+      } else {
+        const minutesList = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+        for (let i = 0; i < minutesList.length; i++) {
+          const m = minutesList[i];
+          const angle = (i * 30) - 90;
+          const rad = angle * (Math.PI / 180);
+          const x = centerX + radius * Math.cos(rad);
+          const y = centerY + radius * Math.sin(rad);
+          const el = document.createElement('div');
+          el.className = 'clock-num' + (m === currentVal ? ' selected' : '');
+          el.style.left = x + 'px';
+          el.style.top = y + 'px';
+          el.textContent = pad2(m);
+          el.onclick = function() { selectMinute(m); };
+          clockNumbersEl.appendChild(el);
+        }
+        const handAngle = (currentVal / 60) * 360;
+        clockHandEl.style.transform = 'translateX(-50%) rotate(' + handAngle + 'deg)';
+      }
+    }
+
+    function startCardTap() {
+      if (stage === 'end_hour' || stage === 'end_min') {
+        jumpToStage('start_hour');
+      } else if (stage === 'start_hour') {
+        jumpToStage('start_min');
+      } else {
+        jumpToStage('start_hour');
+      }
+    }
+
+    function startCardRegister() {
+      jumpToStage('end_hour');
+    }
+
+    function selectHour(h) {
+      if (stage === 'start_hour') {
+        startHour = h;
+        stage = 'start_min';
+        setTimeout(renderClock, 80);
+      } else if (stage === 'end_hour') {
+        endHour = h;
+        stage = 'end_min';
+        setTimeout(renderClock, 80);
+      }
+    }
+
+    function selectMinute(m) {
+      if (stage === 'start_min') {
+        startMin = m;
+        stage = 'end_hour';
+        setTimeout(renderClock, 80);
+      } else if (stage === 'end_min') {
+        endMin = m;
+        renderClock();
+        checkAndSubmit(false);
+      }
+    }
+
+    function showOverlapDialog(overlap, currentSelectedTiming) {
+      document.getElementById('overlapHeader').textContent = PopupUI.nameWithIcon(SHIFT_NAME) + (CONFIG.dateLabel ? ' — ' + CONFIG.dateLabel : '');
+      conflictBoxEl.replaceChildren(); proposedBoxEl.replaceChildren();
+      const ovText = PopupUI.scenario(overlap.name, SHIFT_NAME);
+      const boxOpts = ovText.mode === 'night' ? { noDate: true, noTime: true } : {};
+      PopupUI.heading(document.getElementById('overlapIcon'), document.getElementById('overlapAlert'), ovText);
+      PopupUI.box(conflictBoxEl, 'Conflicting Shift', {
+        shift: overlap.name, time: overlap.time,
+        dateLabel: overlap.dateLabel || (EXISTING_SHIFT && EXISTING_SHIFT.dateLabel) || CONFIG.dateLabel,
+      }, boxOpts);
+      PopupUI.box(proposedBoxEl, 'Selected Shift', {
+        shift: SHIFT_NAME, dateLabel: CONFIG.dateLabel, time: currentSelectedTiming
+      }, boxOpts);
+      const changeBtn = document.getElementById('overlapChangeBtn');
+      changeBtn.hidden = !ovText.change;
+      if (ovText.change) changeBtn.textContent = ovText.change;
+      changeBtn.onclick = function () {
+        if (ovText.changeAction === 'cancel') {
+          cancel();
+        } else {
+          closeOverlapDialog();
+        }
+      };
+
+      overlapMessageBlackEl.textContent = ovText.message;
+      overlapOverlayEl.classList.add('active');
+    }
+
+    function checkAndSubmit(isOverride) {
+      const sMin = toMinutes24(startHour, startMin, startAmPm);
+      const eMin = toMinutes24(endHour, endMin, endAmPm);
+      if (eMin === sMin || (!IS_NIGHT && eMin < sMin)) {
+        errorMsgEl.textContent = 'End time must be after start time on the same day.';
+        return;
+      }
+
+      const currentSelectedTiming = getFormatted12(startHour, startMin, startAmPm) + ' – ' + getFormatted12(endHour, endMin, endAmPm);
+
+      if (!isOverride) {
+        const overlap = checkOverlap(sMin, eMin);
+        if (overlap) {
+          showOverlapDialog(overlap, currentSelectedTiming);
+          return;
+        }
+      }
+
+      const startTime24 = toTimeString24(startHour, startMin, startAmPm);
+      const endTime24 = toTimeString24(endHour, endMin, endAmPm);
+
+      errorMsgEl.textContent = '';
+      try {
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.ok === false) {
+              errorMsgEl.textContent = '';
+              if (res.overlap) {
+                showOverlapDialog(res.overlap, currentSelectedTiming);
+              } else {
+                errorMsgEl.textContent = res.message || 'Could not save this time.';
+              }
+              return;
+            }
+            try { google.script.run.processStagedTimeSelection(TOKEN); } catch (eRun) {}
+            google.script.host.close();
+          })
+          .withFailureHandler(function (err) {
+            errorMsgEl.textContent = 'Error: ' + (err && err.message ? err.message : err);
+          })
+          .stageTimeSelection(TOKEN, startTime24, endTime24, isOverride, startsAfterMidnight(sMin), allowCrossDay);
+      } catch (e) {
+        google.script.host.close();
+      }
+    }
+
+    function confirmOverride() {
+      overlapOverlayEl.classList.remove('active');
+      checkAndSubmit(true);
+    }
+
+    function closeOverlapDialog() {
+      overlapOverlayEl.classList.remove('active');
+      allowCrossDay = false;
+      stage = 'start_hour';
+      renderClock();
+    }
+
+    function cancel() {
+      try {
+        google.script.run.cancelTimeSelection(TOKEN);
+      } catch (e) {}
+      google.script.host.close();
+    }
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') cancel();
+      if (e.key === 'Enter') endCardRegister();
+    });
+
+    Object.assign(window, { startCardTap, startCardRegister, endCardTap, endCardRegister, jumpToStage, setAmPm, closeOverlapDialog, confirmOverride, cancel });
+    let lastRenderedClockWidth = 0;
+    window.addEventListener('resize', function () {
+      const box = document.getElementById('clockContainer');
+      const w = box ? box.clientWidth : 0;
+      if (w && w !== lastRenderedClockWidth) {
+        lastRenderedClockWidth = w;
+        renderClock();
+      }
+    });
+    renderClock();
+    lastRenderedClockWidth = (document.getElementById('clockContainer') || {}).clientWidth || 220;
+    (function checkInitialConflict() {
+      if (CONFIG.skipInitialConflict) return;
+      if (!EXISTING_SHIFT) return;
+      const exName = typeof EXISTING_SHIFT === 'string' ? EXISTING_SHIFT : (EXISTING_SHIFT.shift || EXISTING_SHIFT.name || '');
+      if (!exName) return;
+      const exNight = PopupUI.isNight(exName), selNight = PopupUI.isNight(SHIFT_NAME);
+      const exLeave = PopupUI.kind(exName) === 'leave', selLeave = PopupUI.kind(SHIFT_NAME) === 'leave';
+      if (!(exLeave || selLeave || (selNight && !exNight) || (selNight && exNight))) return;
+      const sc = PopupUI.scenario(exName, SHIFT_NAME);
+      const timing = (sc.mode === 'night' || selLeave) ? '' :
+        getFormatted12(startHour, startMin, startAmPm) + ' – ' + getFormatted12(endHour, endMin, endAmPm);
+      showOverlapDialog({
+        name: exName,
+        time: (typeof EXISTING_SHIFT === 'object' && EXISTING_SHIFT.time) || '',
+        dateLabel: typeof EXISTING_SHIFT === 'object' ? EXISTING_SHIFT.dateLabel : ''
+      }, timing);
+    })();
+})();
+  </script>
+</body>
+</html>

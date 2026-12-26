@@ -1,11 +1,33 @@
-<div align="center">
+# Pay Calculator & Shift Calendar
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A local-first UK shift payroll calculator, 5-week shift calendar, interactive clock picker, `.xlsx` spreadsheet importer/exporter, and schedule screenshot importer.
 
-  <h1>Built with AI Studio</h2>
+## Run Locally on Windows PC (Right Now)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Prerequisites: **Node.js 20+** (Node 22 recommended).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. (Optional — only needed for Schedule Screenshot OCR import) Copy `.env.example` to `.env` and add your `GEMINI_API_KEY`:
+   ```bash
+   copy .env.example .env
+   ```
+3. Build and start locally:
+   ```bash
+   npm run build
+   npm start
+   ```
+4. Open `http://localhost:3000` in **Microsoft Edge** or **Google Chrome**, then click **Install on PC** (or the browser address-bar Install icon) to pin it as a standalone offline Windows desktop app.
 
-</div>
+For development mode:
+```bash
+npm run dev
+```
+
+## Build as a Native Windows Desktop `.exe` or Mobile App (Android / iOS)
+
+This repository includes **`AI_BUILD_GUIDE.md`** with complete architecture specs, Electron (Windows `.exe`) and Capacitor (Android/iOS) packaging blueprints, mobile export/permission hooks, and all payroll/styling guardrails.
+
+Open this repository in **Antigravity** (or any AI coding agent) and ask it to follow `AI_BUILD_GUIDE.md`.
