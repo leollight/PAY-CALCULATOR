@@ -2,7 +2,5 @@
   "name": "Pay Calculator & Shift Calendar",
   "description": "Local Windows-ready payroll calculator, 5-week shift calendar, interactive clock picker, and tax/pension analytics app.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

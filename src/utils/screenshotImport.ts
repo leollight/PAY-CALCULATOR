@@ -18,7 +18,10 @@ import {
   normalizeRecord,
   parseClockTime24,
 } from './payrollEngine';
+import { createWorker, OEM, PSM } from 'tesseract.js';
+import type { Worker } from 'tesseract.js';
 import type { ImportedCyclePayload } from './spreadsheetImport';
+import { parseOcrRosterText } from './localOcrParser';
 
 export interface DecodedVisibleDate {
   weekday?: string;
@@ -303,9 +306,8 @@ function normalizeTime24(raw?: string): string {
   return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-interface EncodedScreenshotImage {
-  mimeType: string;
-  base64: string;
+interface PreparedOcrImage {
+  source: HTMLCanvasElement | string;
   fileName: string;
   fingerprint: string;
 }
@@ -316,7 +318,6 @@ const clientDecodeCache = new Map<
 >();
 
 function quickFingerprint(text: string): string {
-  // Fast deterministic FNV-1a 64-bit-ish dual hash over length + samples + full stride
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   const step = Math.max(1, Math.floor(text.length / 4096));
@@ -328,38 +329,91 @@ function quickFingerprint(text: string): string {
   return `${text.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
 }
 
-async function fileToBase64Image(file: File): Promise<EncodedScreenshotImage> {
-  // Always downscale large mobile/desktop screenshots to max 1280px JPEG (q=0.78)
-  // This reduces payload size 5x-10x and dramatically speeds up upload + vision decoding
-  // while keeping roster text completely sharp.
+async function fileFingerprint(file: File): Promise<string> {
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    const step = Math.max(1, Math.floor(bytes.length / 4096));
+    for (let i = 0; i < bytes.length; i += step) {
+      const b = bytes[i];
+      h1 = Math.imul(h1 ^ b, 0x01000193);
+      h2 = Math.imul(h2 ^ (b + i), 0x85ebca6b);
+    }
+    return `${bytes.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  } catch {
+    return `${file.name}:${file.size}:${file.lastModified}`;
+  }
+}
+
+/**
+ * Prepares a screenshot on an offscreen canvas for fast, crisp local OCR:
+ * - Downscales very large screenshots (>1500px) while keeping text razor-sharp
+ * - Automatically inverts dark-mode screenshots to black-on-white for higher OCR accuracy
+ */
+function preprocessCanvasForOcr(
+  drawSource: ImageBitmap | HTMLImageElement,
+  srcW: number,
+  srcH: number
+): HTMLCanvasElement | null {
+  const maxDim = 1500;
+  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+  const targetW = Math.max(1, Math.round(srcW * scale));
+  const targetH = Math.max(1, Math.round(srcH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(drawSource, 0, 0, targetW, targetH);
+
+  // Fast dark-mode detection: sample a grid of pixels and invert if background is dark
+  try {
+    const imgData = ctx.getImageData(0, 0, targetW, targetH);
+    const d = imgData.data;
+    const totalPixels = targetW * targetH;
+    const sampleStep = Math.max(1, Math.floor(totalPixels / 1600));
+    let lumaSum = 0;
+    let count = 0;
+    for (let p = 0; p < totalPixels; p += sampleStep) {
+      const idx = p * 4;
+      lumaSum += 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+      count++;
+    }
+    const avgLuma = count > 0 ? lumaSum / count : 255;
+    if (avgLuma < 110) {
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = 255 - d[i];
+        d[i + 1] = 255 - d[i + 1];
+        d[i + 2] = 255 - d[i + 2];
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+  } catch {
+    // Keep drawn canvas if getImageData is unavailable
+  }
+
+  return canvas;
+}
+
+async function prepareImageForLocalOcr(file: File): Promise<PreparedOcrImage> {
+  const fp = await fileFingerprint(file);
+
   if (typeof document !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file);
-      const maxDim = 1280;
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      const targetW = Math.max(1, Math.round(bitmap.width * scale));
-      const targetH = Math.max(1, Math.round(bitmap.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, targetW, targetH);
-        ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-        bitmap.close();
-        const compressed = canvas.toDataURL('image/jpeg', 0.78);
-        const base64 = compressed.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
-        return {
-          mimeType: 'image/jpeg',
-          base64,
-          fileName: file.name,
-          fingerprint: `${file.size}:${quickFingerprint(base64)}`,
-        };
-      }
+      const canvas = preprocessCanvasForOcr(bitmap, bitmap.width, bitmap.height);
       bitmap.close();
+      if (canvas) {
+        return { source: canvas, fileName: file.name, fingerprint: fp };
+      }
     } catch {
-      // Fallback to FileReader path below
+      // Fall through to FileReader + Image
     }
   }
 
@@ -378,39 +432,68 @@ async function fileToBase64Image(file: File): Promise<EncodedScreenshotImage> {
         el.onerror = () => reject(new Error('Image decode error'));
         el.src = dataUrl;
       });
-      const maxDim = 1280;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const compressed = canvas.toDataURL('image/jpeg', 0.78);
-        const base64 = compressed.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
-        return {
-          mimeType: 'image/jpeg',
-          base64,
-          fileName: file.name,
-          fingerprint: `${file.size}:${quickFingerprint(base64)}`,
-        };
+      const canvas = preprocessCanvasForOcr(img, img.width, img.height);
+      if (canvas) {
+        return { source: canvas, fileName: file.name, fingerprint: fp || quickFingerprint(dataUrl) };
       }
     } catch {
       // Fall through to raw data URL
     }
   }
 
-  const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-  const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : file.type || 'image/jpeg';
-  const base64 = dataUrl.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
-  return {
-    mimeType,
-    base64,
-    fileName: file.name,
-    fingerprint: `${file.size}:${quickFingerprint(base64)}`,
-  };
+  return { source: dataUrl, fileName: file.name, fingerprint: fp || quickFingerprint(dataUrl) };
+}
+
+// Persistent pool of local offline Tesseract WASM workers (zero internet, zero API key)
+const ocrWorkerPool: Worker[] = [];
+let ocrPoolInitPromise: Promise<void> | null = null;
+
+async function createLocalOcrWorker(): Promise<Worker> {
+  const baseHref =
+    typeof window !== 'undefined' && window.location?.href ? window.location.href : 'http://localhost/';
+  const workerPath = new URL('ocr/worker.min.js', baseHref).href;
+  const corePath = new URL('ocr', baseHref).href;
+  const langPath = new URL('ocr', baseHref).href;
+
+  const worker = await createWorker('eng', OEM.LSTM_ONLY, {
+    workerPath,
+    corePath,
+    langPath,
+    workerBlobURL: false,
+    cacheMethod: 'write',
+  });
+  await worker.setParameters({
+    tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+  });
+  return worker;
+}
+
+async function ensureLocalOcrWorkers(desiredCount: number): Promise<Worker[]> {
+  const hw = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
+  const target = Math.max(1, Math.min(desiredCount, Math.min(3, Math.max(1, hw - 1))));
+
+  if (ocrWorkerPool.length >= target) {
+    return ocrWorkerPool.slice(0, target);
+  }
+
+  if (ocrPoolInitPromise) {
+    await ocrPoolInitPromise;
+  }
+
+  const missing = target - ocrWorkerPool.length;
+  if (missing > 0) {
+    ocrPoolInitPromise = (async () => {
+      const created = await Promise.all(
+        Array.from({ length: missing }, () => createLocalOcrWorker())
+      );
+      ocrWorkerPool.push(...created);
+    })().finally(() => {
+      ocrPoolInitPromise = null;
+    });
+    await ocrPoolInitPromise;
+  }
+
+  return ocrWorkerPool.slice(0, target);
 }
 
 export function isImageFile(file: File): boolean {
@@ -611,15 +694,15 @@ export async function parseScheduleScreenshots(
 ): Promise<{ payloads: ImportedCyclePayload[]; error?: string }> {
   if (!files.length) return { payloads: [] };
 
-  const encodedAll = await Promise.all(files.map(fileToBase64Image));
+  const preparedAll = await Promise.all(files.map(prepareImageForLocalOcr));
 
   // Deduplicate identical screenshots and reuse already-decoded entries instantly
   const seenFp = new Set<string>();
   const rawShifts: DecodedScreenshotShift[] = [];
   const visibleDates: DecodedVisibleDate[] = [];
-  const toDecode: EncodedScreenshotImage[] = [];
+  const toDecode: PreparedOcrImage[] = [];
 
-  for (const img of encodedAll) {
+  for (const img of preparedAll) {
     if (seenFp.has(img.fingerprint)) continue;
     seenFp.add(img.fingerprint);
 
@@ -633,51 +716,50 @@ export async function parseScheduleScreenshots(
   }
 
   if (toDecode.length > 0) {
-    const apiBase = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-    const resp = await fetch(`${apiBase}/api/parse-schedule-screenshots`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        images: toDecode.map((i) => ({
-          mimeType: i.mimeType,
-          base64: i.base64,
-          fileName: i.fileName,
-        })),
-        referenceDate: referenceCycle.endKey,
-      }),
-    });
+    try {
+      const workers = await ensureLocalOcrWorkers(toDecode.length);
+      let nextIdx = 0;
 
-    const data = (await resp.json().catch(() => ({}))) as {
-      shifts?: DecodedScreenshotShift[];
-      visibleDates?: DecodedVisibleDate[];
-      perImage?: Array<{
-        shifts?: DecodedScreenshotShift[];
-        visibleDates?: DecodedVisibleDate[];
-      }>;
-      error?: string;
-    };
+      const decodedResults: Array<{
+        fingerprint: string;
+        shifts: DecodedScreenshotShift[];
+        visibleDates: DecodedVisibleDate[];
+      }> = new Array(toDecode.length);
 
-    if (!resp.ok) {
+      await Promise.all(
+        workers.map(async (worker) => {
+          while (true) {
+            const idx = nextIdx++;
+            if (idx >= toDecode.length) break;
+            const item = toDecode[idx];
+            const {
+              data: { text },
+            } = await worker.recognize(item.source);
+            const parsed = parseOcrRosterText(text);
+            decodedResults[idx] = {
+              fingerprint: item.fingerprint,
+              shifts: parsed.shifts,
+              visibleDates: parsed.visibleDates,
+            };
+          }
+        })
+      );
+
+      for (const entry of decodedResults) {
+        if (!entry) continue;
+        clientDecodeCache.set(entry.fingerprint, {
+          shifts: entry.shifts,
+          visibleDates: entry.visibleDates,
+        });
+        rawShifts.push(...entry.shifts);
+        visibleDates.push(...entry.visibleDates);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Local screenshot OCR failed.';
       return {
         payloads: [],
-        error: data.error || 'Could not decode schedule screenshots. Please try again.',
+        error: `Could not read schedule screenshot(s) locally: ${msg}`,
       };
-    }
-
-    if (Array.isArray(data.perImage) && data.perImage.length === toDecode.length) {
-      data.perImage.forEach((entry, idx) => {
-        const sList = Array.isArray(entry?.shifts) ? entry.shifts : [];
-        const vList = Array.isArray(entry?.visibleDates) ? entry.visibleDates : [];
-        clientDecodeCache.set(toDecode[idx].fingerprint, {
-          shifts: sList,
-          visibleDates: vList,
-        });
-        rawShifts.push(...sList);
-        visibleDates.push(...vList);
-      });
-    } else {
-      if (Array.isArray(data.shifts)) rawShifts.push(...data.shifts);
-      if (Array.isArray(data.visibleDates)) visibleDates.push(...data.visibleDates);
     }
   }
 
