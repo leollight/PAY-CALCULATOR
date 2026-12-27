@@ -577,6 +577,7 @@ export default function App() {
 
         {activeTab === 'settings' && (
           <SettingsSheet
+            key={store.activeCycle.startKey}
             cycle={store.activeCycle}
             rates={store.activeRates}
             thresholds={store.activeThresholds}

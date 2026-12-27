@@ -54,16 +54,28 @@ import { isImageFile, parseScheduleScreenshots } from '../utils/screenshotImport
 const STORAGE_KEY = 'PAY_CALCULATOR_LOCAL_WORKBOOK_V86';
 
 function loadWorkbook(): PersistedWorkbookState {
+  const base = createInitialWorkbookState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialWorkbookState();
-    const parsed = JSON.parse(raw) as PersistedWorkbookState;
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<PersistedWorkbookState>;
     if (!parsed || typeof parsed !== 'object' || !parsed.stores) {
-      return createInitialWorkbookState();
+      return base;
     }
-    return parsed;
+    return {
+      ...base,
+      ...parsed,
+      rateBase: parsed.rateBase || base.rateBase,
+      rateEvents: parsed.rateEvents || {},
+      rateOverrides: parsed.rateOverrides || {},
+      thresholdBase: parsed.thresholdBase || base.thresholdBase,
+      thresholdEvents: parsed.thresholdEvents || {},
+      thresholdOverrides: parsed.thresholdOverrides || {},
+      lockStates: parsed.lockStates || {},
+      alBookings: parsed.alBookings || {},
+    };
   } catch {
-    return createInitialWorkbookState();
+    return base;
   }
 }
 
@@ -666,7 +678,7 @@ export function usePayrollStore() {
           rec = normalizeRecord(rec);
         }
 
-        const bhRate = shift === BANK_HOLIDAY ? activeRates.bh : '';
+        const bhRate: number | '' = '';
 
         if (overwriteMode === 'overlap') {
           // Clear the slot currently being edited (if editing) AND every overlapping slot on the same date
@@ -869,10 +881,14 @@ export function usePayrollStore() {
   );
 
   const updateCycleRates = useCallback(
-    (nextRates: CycleRates, silent = false) => {
-      if (isLocked) {
+    (nextRates: CycleRates, silent = false, targetCycleKey?: string) => {
+      const key = targetCycleKey || activeCycle.startKey;
+      const targetCycle = key === activeCycle.startKey ? activeCycle : cycleFromStartKey(key);
+      const targetLocked = key === activeCycle.startKey ? isLocked : isCycleLockedState(state, targetCycle);
+
+      if (targetLocked) {
         if (!silent) {
-          showToast('Cycle Locked', `Unlock ${activeCycle.shortTitle} before editing rates.`);
+          showToast('Cycle Locked', `Unlock ${targetCycle.shortTitle} before editing rates.`);
         }
         return false;
       }
@@ -883,36 +899,92 @@ export function usePayrollStore() {
         return false;
       }
       setState((prev) => {
-        const key = activeCycle.startKey;
-        if (isCycleEnded(activeCycle)) {
-          return {
-            ...prev,
-            rateOverrides: { ...prev.rateOverrides, [key]: nextRates },
-          };
+        const prevEffective = resolveRatesForCycle(prev, key);
+        const dayChanged = Math.abs(nextRates.day - prevEffective.day) > 1e-6;
+        const sleepChanged = Math.abs(nextRates.sleep - prevEffective.sleep) > 1e-6;
+        const bhChanged = Math.abs(nextRates.bh - prevEffective.bh) > 1e-6;
+
+        // Apply strictly from this cycle (key) forward; never modify previous cycles (< key) or rateBase
+        const nextRateEvents: Record<string, CycleRates> = {
+          ...prev.rateEvents,
+          [key]: { ...nextRates },
+        };
+        const nextRateOverrides: Record<string, CycleRates> = { ...prev.rateOverrides };
+        delete nextRateOverrides[key];
+
+        for (const k of Object.keys(nextRateOverrides)) {
+          if (k > key) {
+            const ov = nextRateOverrides[k];
+            nextRateOverrides[k] = {
+              day: dayChanged ? nextRates.day : ov.day,
+              sleep: sleepChanged ? nextRates.sleep : ov.sleep,
+              bh: bhChanged ? nextRates.bh : ov.bh,
+            };
+          }
         }
+        for (const k of Object.keys(nextRateEvents)) {
+          if (k > key) {
+            const ev = nextRateEvents[k];
+            nextRateEvents[k] = {
+              day: dayChanged ? nextRates.day : ev.day,
+              sleep: sleepChanged ? nextRates.sleep : ev.sleep,
+              bh: bhChanged ? nextRates.bh : ev.bh,
+            };
+          }
+        }
+
+        // Clear any legacy per-shift static Bank Holiday rate on this cycle and future cycles (>= key)
+        let nextStores = prev.stores;
+        if (bhChanged) {
+          let storesMutated = false;
+          const updatedStores: Record<string, CycleStore> = { ...prev.stores };
+          for (const cycleKey of Object.keys(updatedStores)) {
+            if (cycleKey < key) continue;
+            const cStore = updatedStores[cycleKey];
+            let cycleMutated = false;
+            const cleanedStore: CycleStore = { ...cStore };
+            for (const dKey of Object.keys(cleanedStore)) {
+              const rec = cleanedStore[dKey];
+              if (rec && (rec.r1 !== '' || rec.r2 !== '')) {
+                cleanedStore[dKey] = { ...rec, r1: '', r2: '' };
+                cycleMutated = true;
+              }
+            }
+            if (cycleMutated) {
+              updatedStores[cycleKey] = cleanedStore;
+              storesMutated = true;
+            }
+          }
+          if (storesMutated) nextStores = updatedStores;
+        }
+
         return {
           ...prev,
-          rateEvents: { ...prev.rateEvents, [key]: nextRates },
+          stores: nextStores,
+          rateEvents: nextRateEvents,
+          rateOverrides: nextRateOverrides,
         };
       });
       if (!silent) {
         showToast(
           'Rates Updated',
-          isCycleEnded(activeCycle)
-            ? `Updated for ${activeCycle.shortTitle} only.`
-            : `Updated from ${activeCycle.shortTitle} onwards. Earlier cycles retain their historical rates.`
+          `Applied from ${targetCycle.shortTitle} forward. Previous cycles retain their earlier rates.`
         );
       }
       return true;
     },
-    [activeCycle, isLocked, showToast]
+    [activeCycle, isLocked, showToast, state]
   );
 
   const updateCycleThresholds = useCallback(
-    (nextThresholds: CycleThresholds, silent = false) => {
-      if (isLocked) {
+    (nextThresholds: CycleThresholds, silent = false, targetCycleKey?: string) => {
+      const key = targetCycleKey || activeCycle.startKey;
+      const targetCycle = key === activeCycle.startKey ? activeCycle : cycleFromStartKey(key);
+      const targetLocked = key === activeCycle.startKey ? isLocked : isCycleLockedState(state, targetCycle);
+
+      if (targetLocked) {
         if (!silent) {
-          showToast('Cycle Locked', `Unlock ${activeCycle.shortTitle} before editing thresholds.`);
+          showToast('Cycle Locked', `Unlock ${targetCycle.shortTitle} before editing thresholds.`);
         }
         return false;
       }
@@ -923,29 +995,54 @@ export function usePayrollStore() {
         return false;
       }
       setState((prev) => {
-        const key = activeCycle.startKey;
-        if (isCycleEnded(activeCycle)) {
-          return {
-            ...prev,
-            thresholdOverrides: { ...prev.thresholdOverrides, [key]: nextThresholds },
-          };
+        const prevEffective = resolveThresholdsForCycle(prev, key);
+        const tfChanged = Math.abs(nextThresholds.tf - prevEffective.tf) > 1e-6;
+        const ptChanged = Math.abs(nextThresholds.pt - prevEffective.pt) > 1e-6;
+
+        // Apply strictly from this cycle (key) forward; never modify previous cycles (< key) or thresholdBase
+        const nextThresholdEvents: Record<string, CycleThresholds> = {
+          ...prev.thresholdEvents,
+          [key]: { ...nextThresholds },
+        };
+        const nextThresholdOverrides: Record<string, CycleThresholds> = {
+          ...prev.thresholdOverrides,
+        };
+        delete nextThresholdOverrides[key];
+
+        for (const k of Object.keys(nextThresholdOverrides)) {
+          if (k > key) {
+            const ov = nextThresholdOverrides[k];
+            nextThresholdOverrides[k] = {
+              tf: tfChanged ? nextThresholds.tf : ov.tf,
+              pt: ptChanged ? nextThresholds.pt : ov.pt,
+            };
+          }
         }
+        for (const k of Object.keys(nextThresholdEvents)) {
+          if (k > key) {
+            const ev = nextThresholdEvents[k];
+            nextThresholdEvents[k] = {
+              tf: tfChanged ? nextThresholds.tf : ev.tf,
+              pt: ptChanged ? nextThresholds.pt : ev.pt,
+            };
+          }
+        }
+
         return {
           ...prev,
-          thresholdEvents: { ...prev.thresholdEvents, [key]: nextThresholds },
+          thresholdEvents: nextThresholdEvents,
+          thresholdOverrides: nextThresholdOverrides,
         };
       });
       if (!silent) {
         showToast(
           'Thresholds Updated',
-          isCycleEnded(activeCycle)
-            ? `Updated for ${activeCycle.shortTitle} only.`
-            : `Updated from ${activeCycle.shortTitle} onwards.`
+          `Applied from ${targetCycle.shortTitle} forward. Previous cycles retain their earlier thresholds.`
         );
       }
       return true;
     },
-    [activeCycle, isLocked, showToast]
+    [activeCycle, isLocked, showToast, state]
   );
 
   const exportBackupJson = useCallback(() => {

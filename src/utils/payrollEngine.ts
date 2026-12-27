@@ -531,12 +531,10 @@ export function countedHoursFor(shift: ShiftType, rawHours: number | ''): number
   return auto !== null ? auto : 0;
 }
 
-export function rateForShift(shift: ShiftType, rates: CycleRates, explicitRate?: number | ''): number {
+export function rateForShift(shift: ShiftType, rates: CycleRates, _explicitRate?: number | ''): number {
   const canon = normalizeShift(shift);
   if (canon === SLEEP_IN) return rates.sleep;
-  if (canon === BANK_HOLIDAY) {
-    return typeof explicitRate === 'number' && explicitRate > 0 ? explicitRate : rates.bh;
-  }
+  if (canon === BANK_HOLIDAY) return rates.bh;
   return rates.day;
 }
 

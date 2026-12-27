@@ -28,7 +28,7 @@ export const SEED_JAN_2027_STORE: CycleStore = {
     s2: '', h2: '', n2: '', r2: '',
   },
   '2026-12-25': {
-    s1: BANK_HOLIDAY, h1: 10.0, n1: '7:00am–5:00pm', r1: 26.2,
+    s1: BANK_HOLIDAY, h1: 10.0, n1: '7:00am–5:00pm', r1: '',
     s2: SLEEP_IN, h2: 9.0, n2: '10:00pm–7:00am', r2: '',
   },
   '2026-12-28': {

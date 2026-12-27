@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CycleComparisonItem,
   CycleRates,
@@ -13,8 +13,8 @@ interface SettingsSheetProps {
   thresholds: CycleThresholds;
   comparison: CycleComparisonItem[];
   isLocked: boolean;
-  onUpdateRates: (next: CycleRates, silent?: boolean) => boolean;
-  onUpdateThresholds: (next: CycleThresholds, silent?: boolean) => boolean;
+  onUpdateRates: (next: CycleRates, silent?: boolean, targetCycleKey?: string) => boolean;
+  onUpdateThresholds: (next: CycleThresholds, silent?: boolean, targetCycleKey?: string) => boolean;
   onSelectCycle: (cycleKey: string) => void;
 }
 
@@ -45,20 +45,30 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = React.memo(
     const [bhRate, setBhRate] = useState(rates.bh.toFixed(2));
     const [taxFree, setTaxFree] = useState(thresholds.tf.toFixed(2));
     const [pensionThresh, setPensionThresh] = useState(thresholds.pt.toFixed(2));
+    const dirtyRatesRef = useRef(false);
+    const dirtyThresholdsRef = useRef(false);
+    const editingRateRef = useRef(false);
+    const editingThreshRef = useRef(false);
 
     useEffect(() => {
-      setDayRate(rates.day.toFixed(2));
-      setSleepRate(rates.sleep.toFixed(2));
-      setBhRate(rates.bh.toFixed(2));
-    }, [cycle.startKey]);
+      if (!editingRateRef.current) {
+        setDayRate(rates.day.toFixed(2));
+        setSleepRate(rates.sleep.toFixed(2));
+        setBhRate(rates.bh.toFixed(2));
+      }
+    }, [rates.day, rates.sleep, rates.bh]);
 
     useEffect(() => {
-      setTaxFree(thresholds.tf.toFixed(2));
-      setPensionThresh(thresholds.pt.toFixed(2));
-    }, [cycle.startKey]);
+      if (!editingThreshRef.current) {
+        setTaxFree(thresholds.tf.toFixed(2));
+        setPensionThresh(thresholds.pt.toFixed(2));
+      }
+    }, [thresholds.tf, thresholds.pt]);
 
     const tryLiveRates = (dStr: string, sStr: string, bStr: string) => {
       if (isLocked) return;
+      editingRateRef.current = true;
+      dirtyRatesRef.current = true;
       const d = parseFloat(dStr);
       const s = parseFloat(sStr);
       const b = parseFloat(bStr);
@@ -69,13 +79,16 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = React.memo(
             sleep: Math.round(s * 100) / 100,
             bh: Math.round(b * 100) / 100,
           },
-          true
+          true,
+          cycle.startKey
         );
       }
     };
 
     const tryLiveThresholds = (tfStr: string, ptStr: string) => {
       if (isLocked) return;
+      editingThreshRef.current = true;
+      dirtyThresholdsRef.current = true;
       const tf = parseFloat(tfStr);
       const pt = parseFloat(ptStr);
       if (isFinite(tf) && isFinite(pt) && tf >= 0 && pt >= 0) {
@@ -84,16 +97,19 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = React.memo(
             tf: Math.round(tf * 100) / 100,
             pt: Math.round(pt * 100) / 100,
           },
-          true
+          true,
+          cycle.startKey
         );
       }
     };
 
     const commitRatesOnBlur = () => {
+      editingRateRef.current = false;
       const d = parseFloat(dayRate);
       const s = parseFloat(sleepRate);
       const b = parseFloat(bhRate);
       if (!isFinite(d) || !isFinite(s) || !isFinite(b) || d <= 0 || s <= 0 || b <= 0) {
+        dirtyRatesRef.current = false;
         setDayRate(rates.day.toFixed(2));
         setSleepRate(rates.sleep.toFixed(2));
         setBhRate(rates.bh.toFixed(2));
@@ -107,13 +123,18 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = React.memo(
       setDayRate(next.day.toFixed(2));
       setSleepRate(next.sleep.toFixed(2));
       setBhRate(next.bh.toFixed(2));
-      onUpdateRates(next, false);
+      if (dirtyRatesRef.current) {
+        dirtyRatesRef.current = false;
+        onUpdateRates(next, false, cycle.startKey);
+      }
     };
 
     const commitThresholdsOnBlur = () => {
+      editingThreshRef.current = false;
       const tf = parseFloat(taxFree);
       const pt = parseFloat(pensionThresh);
       if (!isFinite(tf) || !isFinite(pt) || tf < 0 || pt < 0) {
+        dirtyThresholdsRef.current = false;
         setTaxFree(thresholds.tf.toFixed(2));
         setPensionThresh(thresholds.pt.toFixed(2));
         return;
@@ -124,7 +145,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = React.memo(
       };
       setTaxFree(next.tf.toFixed(2));
       setPensionThresh(next.pt.toFixed(2));
-      onUpdateThresholds(next, false);
+      if (dirtyThresholdsRef.current) {
+        dirtyThresholdsRef.current = false;
+        onUpdateThresholds(next, false, cycle.startKey);
+      }
     };
 
     return (
