@@ -19,6 +19,7 @@ interface ShiftSelectCellProps {
   placeholder?: string;
   disabled?: boolean;
   compact?: boolean;
+  touchFriendly?: boolean;
   ariaLabel: string;
   title?: string;
   onChange: (value: string) => void;
@@ -31,6 +32,7 @@ export const ShiftSelectCell: React.FC<ShiftSelectCellProps> = React.memo(
     placeholder = '',
     disabled = false,
     compact = false,
+    touchFriendly = false,
     ariaLabel,
     title,
     onChange,
@@ -105,8 +107,12 @@ export const ShiftSelectCell: React.FC<ShiftSelectCellProps> = React.memo(
           onClick={() => {
             if (!disabled) setOpen((v) => !v);
           }}
-          className={`group relative flex w-full items-center justify-between gap-1 px-1.5 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black disabled:cursor-not-allowed ${
-            compact ? 'h-[23px] text-[clamp(9.5px,0.72vw,11.5px)]' : 'h-[25px] text-[clamp(10px,0.78vw,12px)]'
+          className={`group relative flex w-full items-center justify-between gap-1 px-2 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black disabled:cursor-not-allowed ${
+            touchFriendly
+              ? 'min-h-[40px] rounded-lg border border-black/15 text-[12.5px]'
+              : compact
+                ? 'h-[23px] px-1.5 text-[clamp(9.5px,0.72vw,11.5px)]'
+                : 'h-[25px] px-1.5 text-[clamp(10px,0.78vw,12px)]'
           } ${!disabled ? 'cursor-pointer hover:brightness-[0.94]' : ''}`}
           style={{
             backgroundColor: theme ? theme.background : 'transparent',
@@ -210,6 +216,7 @@ interface DateSelectCellProps {
   placeholder?: string;
   isToday?: boolean;
   disabled?: boolean;
+  touchFriendly?: boolean;
   ariaLabel: string;
   title?: string;
   onSelectDate: (dateKey: string) => string | null;
@@ -223,6 +230,7 @@ export const DateSelectCell: React.FC<DateSelectCellProps> = React.memo(
     placeholder = '+ Date',
     isToday = false,
     disabled = false,
+    touchFriendly = false,
     ariaLabel,
     title,
     onSelectDate,
@@ -364,7 +372,11 @@ export const DateSelectCell: React.FC<DateSelectCellProps> = React.memo(
           aria-expanded={open}
           title={title}
           onClick={handleToggleOpen}
-          className={`group flex h-[25px] w-full items-center justify-between gap-1 px-1.5 text-[clamp(10px,0.76vw,11.5px)] font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black cursor-pointer ${
+          className={`group flex w-full items-center justify-between gap-1 font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black cursor-pointer ${
+            touchFriendly
+              ? 'min-h-[40px] rounded-lg px-2 text-[12px]'
+              : 'h-[25px] px-1.5 text-[clamp(10px,0.76vw,11.5px)]'
+          } ${
             isToday
               ? 'text-white hover:brightness-95'
               : hasValue

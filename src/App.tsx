@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -8,9 +8,11 @@ import {
   FileSpreadsheet,
   Loader2,
   Lock,
+  Monitor,
   RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
+  Smartphone,
   Table2,
   Trash2,
   Unlock,
@@ -21,6 +23,7 @@ import { AnnualLeaveModal } from './components/AnnualLeaveModal';
 import { CalendarSheet } from './components/CalendarSheet';
 import { ClearCycleModal } from './components/ClearCycleModal';
 import { ConflictWarningModal } from './components/ConflictWarningModal';
+import { MobilePhoneApp } from './components/MobilePhoneApp';
 import { PayCalculatorSheet } from './components/PayCalculatorSheet';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsSheet } from './components/SettingsSheet';
@@ -88,6 +91,32 @@ export default function App() {
   const [alReq, setAlReq] = useState<AnnualLeaveModalRequest | null>(null);
   const [conflict, setConflict] = useState<OverlapConflictPayload | null>(null);
   const [showClearModal, setShowClearModal] = useState(false);
+
+  // Detect real mobile viewport (< 768px) vs desktop Phone Preview switcher
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+  const [isPhonePreview, setIsPhonePreview] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.sessionStorage.getItem('paycalc_view_mode');
+    return saved ? saved === 'phone' : true;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const togglePhonePreview = useCallback((next: boolean) => {
+    setIsPhonePreview(next);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('paycalc_view_mode', next ? 'phone' : 'desktop');
+    }
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sheetImportInputRef = useRef<HTMLInputElement | null>(null);
@@ -313,6 +342,179 @@ export default function App() {
     { id: 'settings', label: 'Settings', icon: <SettingsIcon className="h-3.5 w-3.5" /> },
   ];
 
+  const sharedFileInputsAndModals = (
+    <>
+      <input
+        ref={sheetImportInputRef}
+        type="file"
+        accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,.png,.jpg,.jpeg,.webp"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            store.importSpreadsheetFiles(e.target.files);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) store.importBackupJson(f);
+          e.target.value = '';
+        }}
+      />
+
+      {timePickerReq && (
+        <TimePickerModal
+          request={timePickerReq}
+          onConfirm={handleConfirmTimePicker}
+          onCancel={() => setTimePickerReq(null)}
+        />
+      )}
+
+      {alReq && (
+        <AnnualLeaveModal
+          cycle={store.activeCycle}
+          defaultStartKey={alReq.defaultStartKey}
+          onConfirm={handleConfirmAnnualLeave}
+          onCancel={() => setAlReq(null)}
+        />
+      )}
+
+      {conflict && (
+        <ConflictWarningModal
+          conflict={conflict}
+          onChangeTime={handleConflictChangeTime}
+          onOverwrite={handleConflictOverwrite}
+          onCancel={() => setConflict(null)}
+        />
+      )}
+
+      {showClearModal && (
+        <ClearCycleModal
+          cycle={store.activeCycle}
+          onConfirm={() => {
+            store.clearCurrentCycle();
+            setShowClearModal(false);
+          }}
+          onCancel={() => setShowClearModal(false)}
+        />
+      )}
+    </>
+  );
+
+  const mobileAppElement = (previewMode: boolean) => (
+    <MobilePhoneApp
+      isPreview={previewMode}
+      activeTab={activeTab}
+      cycle={store.activeCycle}
+      activeStore={store.activeStore}
+      payroll={store.payroll}
+      comparison={store.comparison}
+      rates={store.activeRates}
+      thresholds={store.activeThresholds}
+      isLocked={store.isLocked}
+      isImporting={store.isImporting}
+      isRefreshing={isRefreshing}
+      showHiddenCols={showHiddenCols}
+      refreshNonce={refreshNonce}
+      toast={store.toast}
+      onDismissToast={store.dismissToast}
+      onTabChange={handleTabChange}
+      onNavigateCycle={handleNavigateCycle}
+      onToggleLock={store.toggleCycleLock}
+      onRefresh={handleRefresh}
+      onToggleHiddenCols={() => setShowHiddenCols((v) => !v)}
+      onTriggerImportSheet={() => sheetImportInputRef.current?.click()}
+      onExportXlsx={store.exportCycleXlsx}
+      onExportBackup={store.exportBackupJson}
+      onTriggerRestoreBackup={() => fileInputRef.current?.click()}
+      onOpenClearCycle={() => setShowClearModal(true)}
+      onSelectShift={handleShiftSelection}
+      onMoveShiftDate={store.moveShiftDate}
+      onClickCalculatorHours={handleClickCalculatorHours}
+      onClearCalculatorRow={handleClearCalculatorRow}
+      onCalendarSelectShift={handleCalendarShiftSelection}
+      onClickCalendarHours={handleClickCalendarHours}
+      onClearDateSlot={store.clearDateSlot}
+      onUpdateRates={store.updateCycleRates}
+      onUpdateThresholds={store.updateCycleThresholds}
+    />
+  );
+
+  // Real Mobile Screen (< 768px): Native full-screen phone experience (no device frame)
+  if (isMobileViewport) {
+    return (
+      <>
+        <OfflineIndicator />
+        {mobileAppElement(false)}
+        {sharedFileInputsAndModals}
+      </>
+    );
+  }
+
+  // Desktop Phone Preview Mode: Live interactive 390x844 phone viewport with 1-click return to Desktop View
+  if (isPhonePreview) {
+    return (
+      <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[#e2e8f0] text-slate-900">
+        <OfflineIndicator />
+
+        {/* Clean 3-Zone Top Bar */}
+        <header className="sticky top-0 z-30 border-b-2 border-slate-300 bg-white">
+          <div className="flex w-full items-center justify-between gap-6 px-4 py-2">
+            <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded bg-[#00a933] border-2 border-black text-xs font-extrabold text-white">
+                £
+              </span>
+              <span className="text-[15px] font-extrabold tracking-tight text-slate-950">
+                Pay Calculator
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+              <Smartphone className="h-4 w-4 text-[#0a53a8]" />
+              <span>Interactive Phone Preview · 390 × 844</span>
+            </div>
+
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => togglePhonePreview(false)}
+                className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#0a53a8] bg-[#0a53a8] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#084287] whitespace-nowrap cursor-pointer"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                <span>Desktop View</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Centered Live 390px Interactive Phone Frame */}
+        <main className="flex flex-1 items-center justify-center p-4 sm:p-6">
+          <div className="relative flex h-[min(844px,calc(100vh-88px))] w-[390px] max-w-full flex-col overflow-hidden rounded-[40px] border-[10px] border-slate-900 bg-[#f1f5f9] shadow-[0_24px_64px_rgba(15,23,42,0.28)]">
+            {/* Subtle top speaker notch bar */}
+            <div className="flex h-6 shrink-0 items-center justify-between bg-white px-6 pt-1 text-[10px] font-extrabold text-slate-900">
+              <span>9:41</span>
+              <div className="h-3.5 w-20 rounded-full bg-slate-900" aria-hidden="true" />
+              <span>100%</span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {mobileAppElement(true)}
+            </div>
+          </div>
+        </main>
+
+        {sharedFileInputsAndModals}
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[#e6ecf2] text-slate-900">
       <OfflineIndicator />
@@ -450,6 +652,16 @@ export default function App() {
                 <span>{showHiddenCols ? 'Hide G, H, J' : 'Show G, H, J'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => togglePhonePreview(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border-2 border-slate-400 bg-white px-2.5 py-1 text-xs font-extrabold text-slate-800 hover:border-[#0a53a8] hover:text-[#0a53a8] whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+              title="Preview the touch-friendly Phone version"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span>Phone Preview</span>
+            </button>
           </div>
 
           {/* Right Zone: Sheet Import/Export + Workbook Backup/Restore/Clear */}
@@ -481,19 +693,6 @@ export default function App() {
                 <span>Export .xlsx</span>
               </button>
             </div>
-            <input
-              ref={sheetImportInputRef}
-              type="file"
-              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,.png,.jpg,.jpeg,.webp"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                  store.importSpreadsheetFiles(e.target.files);
-                }
-                e.target.value = '';
-              }}
-            />
 
             {/* Group 4: Local Workbook Backup (↑), Restore (↺), & Clear Cycle */}
             <div className="inline-flex items-center rounded-md border-2 border-slate-400 bg-white overflow-hidden shadow-xs">
@@ -528,17 +727,6 @@ export default function App() {
                 <span>Clear Cycle</span>
               </button>
             </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) store.importBackupJson(f);
-                e.target.value = '';
-              }}
-            />
           </div>
         </div>
       </div>
@@ -652,43 +840,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Interactive Modals */}
-      {timePickerReq && (
-        <TimePickerModal
-          request={timePickerReq}
-          onConfirm={handleConfirmTimePicker}
-          onCancel={() => setTimePickerReq(null)}
-        />
-      )}
-
-      {alReq && (
-        <AnnualLeaveModal
-          cycle={store.activeCycle}
-          defaultStartKey={alReq.defaultStartKey}
-          onConfirm={handleConfirmAnnualLeave}
-          onCancel={() => setAlReq(null)}
-        />
-      )}
-
-      {conflict && (
-        <ConflictWarningModal
-          conflict={conflict}
-          onChangeTime={handleConflictChangeTime}
-          onOverwrite={handleConflictOverwrite}
-          onCancel={() => setConflict(null)}
-        />
-      )}
-
-      {showClearModal && (
-        <ClearCycleModal
-          cycle={store.activeCycle}
-          onConfirm={() => {
-            store.clearCurrentCycle();
-            setShowClearModal(false);
-          }}
-          onCancel={() => setShowClearModal(false)}
-        />
-      )}
+      {sharedFileInputsAndModals}
     </div>
   );
 }
