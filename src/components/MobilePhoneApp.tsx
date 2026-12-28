@@ -31,6 +31,7 @@ import {
   CycleRates,
   CycleStore,
   CycleThresholds,
+  DEFAULT_NIGHT_NOTES,
   OFF,
   PaymentCycle,
   ShiftType,
@@ -40,6 +41,8 @@ import {
 import {
   DAYS_PER_WEEK,
   formatDayMonthShort,
+  formatShortWeekdayDate,
+  getCurrentPaymentCycle,
   gridCellDate,
   isInCycle,
   makeDateKey,
@@ -117,6 +120,20 @@ interface MobilePhoneAppProps {
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+const FULL_FORMULA_REFERENCE: { label: string; formula: string }[] = [
+  { label: 'Pension Contribution', formula: '(Gross Pay − Pension Threshold) × 5%' },
+  { label: 'Pension Tax Relief', formula: '20% × Pension Contribution' },
+  { label: 'Pension Deduction', formula: 'Pension Contribution − Pension Tax Relief' },
+  { label: 'Employer Contribution', formula: '(Gross Pay − Pension Threshold) × 3%' },
+  { label: 'Taxable Income', formula: 'Gross Pay − Tax-free Threshold' },
+  { label: 'Income Tax', formula: 'Taxable Income × 20%' },
+  { label: 'National Insurance', formula: 'Taxable Income × 8%' },
+  {
+    label: 'Net Pay',
+    formula: 'Gross Pay − (Pension Deduction + Income Tax + National Insurance)',
+  },
+];
+
 function formatNumericInput(val: number): string {
   return Number.isFinite(val) ? val.toFixed(2) : '0.00';
 }
@@ -165,7 +182,13 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [pendingDate, setPendingDate] = useState('');
   const [selectedWeekIdx, setSelectedWeekIdx] = useState(0);
+  const [inspectedDateKey, setInspectedDateKey] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const calcStickyRef = useRef<HTMLDivElement | null>(null);
+  const calStickyRef = useRef<HTMLDivElement | null>(null);
+  const todayCalcRowRef = useRef<HTMLDivElement | null>(null);
+  const todayCalRowRef = useRef<HTMLDivElement | null>(null);
 
   // Settings local input state (strictly scoped to cycle.startKey)
   const [dayRate, setDayRate] = useState(formatNumericInput(rates.day));
@@ -191,15 +214,13 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
 
   useEffect(() => {
     setPendingDate('');
+    setInspectedDateKey(null);
   }, [cycle.startKey, refreshNonce]);
 
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
-    }
-  }, [activeTab, cycle.startKey]);
-
   const today = useMemo(() => middayDate(new Date()), []);
+  const todayKey = useMemo(() => makeDateKey(today), [today]);
+  const currentCycleKey = useMemo(() => getCurrentPaymentCycle(today).startKey, [today]);
+  const isOnCurrentCycle = cycle.startKey === currentCycleKey;
 
   const grid = useMemo(() => {
     const weeks: Date[][] = [];
@@ -245,7 +266,17 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
     });
   }, [grid, cycle, activeStore]);
 
-  // Default to the week containing today (if in cycle), else first week with shifts, else week 0
+  // Identify the target row index on Pay Calc that corresponds to today (or nearest upcoming/prior shift)
+  const calcScrollTargetIndex = useMemo(() => {
+    if (!isOnCurrentCycle || payroll.calculatorRows.length === 0) return -1;
+    const exactIdx = payroll.calculatorRows.findIndex((r) => r.dateKey === todayKey);
+    if (exactIdx >= 0) return exactIdx;
+    const nextIdx = payroll.calculatorRows.findIndex((r) => r.dateKey > todayKey);
+    if (nextIdx >= 0) return nextIdx;
+    return payroll.calculatorRows.length - 1;
+  }, [isOnCurrentCycle, payroll.calculatorRows, todayKey]);
+
+  // Select the week containing today when on the current cycle
   useEffect(() => {
     const todayWeek = grid.findIndex((week) =>
       week.some((dt) => isInCycle(dt, cycle) && sameCalendarDate(dt, today))
@@ -257,6 +288,34 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
     const firstWithShifts = weeklyStats.findIndex((w) => w.shiftCount > 0);
     setSelectedWeekIdx(firstWithShifts >= 0 ? firstWithShifts : 0);
   }, [cycle.startKey]);
+
+  // Automatically scroll to today's date when opening or switching to current cycle
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    if (!isOnCurrentCycle || activeTab === 'settings') {
+      container.scrollTop = 0;
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      const targetEl =
+        activeTab === 'calculator' ? todayCalcRowRef.current : todayCalRowRef.current;
+      const stickyEl = activeTab === 'calculator' ? calcStickyRef.current : calStickyRef.current;
+      if (!targetEl) {
+        container.scrollTop = 0;
+        return;
+      }
+      const cRect = container.getBoundingClientRect();
+      const tRect = targetEl.getBoundingClientRect();
+      const stickyHeight = stickyEl ? stickyEl.getBoundingClientRect().height : 0;
+      const nextTop = container.scrollTop + (tRect.top - cRect.top) - stickyHeight - 4;
+      container.scrollTop = Math.max(0, nextTop);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, cycle.startKey, isOnCurrentCycle, selectedWeekIdx]);
 
   const commitRates = (dStr = dayRate, sStr = sleepRate, bStr = bhRate) => {
     if (isLocked || !ratesDirtyRef.current) return;
@@ -330,74 +389,94 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
     onCalendarSelectShift(dateKey, rawVal as ShiftType, slot);
   };
 
+  const formatSlotTimeText = (shift: ShiftType, hours: number | '', note: string): string => {
+    if (!isWorkShift(shift)) return '';
+    if (shift === ANNUAL_LEAVE) {
+      const hText = typeof hours === 'number' && hours > 0 ? ` (${exactNumber(hours)} hrs)` : '';
+      return `Booked Annual Leave${hText}`;
+    }
+    const timeNote = note || DEFAULT_NIGHT_NOTES[shift] || '';
+    if (shift === SLEEP_IN) {
+      return timeNote ? `${timeNote} (Sleep-In)` : '10:00pm–7:00am (Sleep-In)';
+    }
+    const hVal = typeof hours === 'number' && hours > 0 ? `${exactNumber(hours)} hrs` : '';
+    if (timeNote && hVal) return `${timeNote} (${hVal})`;
+    return timeNote || hVal || 'Time not set';
+  };
+
   return (
     <div
-      className={`relative flex flex-col bg-[#f1f5f9] text-slate-900 select-none ${
-        isPreview ? 'h-full w-full overflow-hidden' : 'min-h-[100dvh] w-full'
+      className={`relative flex flex-col overflow-hidden bg-[#f1f5f9] text-slate-900 select-none ${
+        isPreview ? 'h-full w-full' : 'h-[100dvh] w-full'
       }`}
     >
-      {/* Compact Sticky Top Bar (52px — keeps aggregate sticky bars < 14% of viewport) */}
-      <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center justify-between border-b border-slate-300 bg-white/95 px-1.5 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => onNavigateCycle('prev')}
-          aria-label="Previous payment cycle"
-          className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-800 active:bg-slate-100 cursor-pointer"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
+      {/* ALWAYS-PINNED TOP CYCLE HEADER (NEVER scrolls away on any sheet) */}
+      <header className="z-30 shrink-0 border-b-2 border-slate-300 bg-white px-1.5 py-1.5 shadow-xs">
+        <div className="flex items-center justify-between gap-1">
+          <button
+            type="button"
+            onClick={() => onNavigateCycle('prev')}
+            aria-label="Previous payment cycle"
+            className="flex h-[44px] w-[42px] shrink-0 items-center justify-center rounded-xl text-slate-800 active:bg-slate-100 cursor-pointer"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigateCycle('current')}
-          title="Tap to jump to current cycle"
-          className="flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-1 active:bg-slate-100 cursor-pointer"
-        >
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-[14px] font-extrabold tracking-tight text-slate-950">
-              {cycle.shortTitle}
+          <div className="flex min-w-0 flex-1 flex-col items-center justify-center text-center">
+            <div className="flex items-center justify-center gap-1.5">
+              <span className="truncate text-[13.5px] font-extrabold tracking-tight text-slate-950">
+                {cycle.shortTitle}
+              </span>
+              {isLocked && <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />}
+            </div>
+            <span className="truncate text-[10px] font-bold text-slate-600">
+              {cycle.dateRangeLabel}
             </span>
-            {isLocked && <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />}
-          </div>
-          <span className="truncate text-[10.5px] font-semibold text-slate-500">
-            {cycle.dateRangeLabel}
-          </span>
-        </button>
-
-        <div className="flex shrink-0 items-center">
-          <button
-            type="button"
-            onClick={() => onNavigateCycle('next')}
-            aria-label="Next payment cycle"
-            className="flex h-[44px] w-[44px] items-center justify-center rounded-xl text-slate-800 active:bg-slate-100 cursor-pointer"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setActionsOpen(true)}
-            aria-label="Cycle actions and import/export"
-            className="flex h-[44px] w-[44px] items-center justify-center rounded-xl text-slate-900 active:bg-slate-100 cursor-pointer"
-          >
-            {isImporting ? (
-              <Loader2 className="h-5 w-5 animate-spin text-[#0a53a8]" />
-            ) : (
-              <MoreHorizontal className="h-5 w-5" />
+            {!isOnCurrentCycle && (
+              <button
+                type="button"
+                onClick={() => onNavigateCycle('current')}
+                className="mt-1 inline-flex items-center justify-center gap-1 rounded-full bg-[#0a53a8] px-2.5 py-0.5 text-[10.5px] font-extrabold text-white shadow-xs active:scale-95 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Current Cycle</span>
+              </button>
             )}
-          </button>
+          </div>
+
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              onClick={() => onNavigateCycle('next')}
+              aria-label="Next payment cycle"
+              className="flex h-[44px] w-[38px] items-center justify-center rounded-xl text-slate-800 active:bg-slate-100 cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActionsOpen(true)}
+              aria-label="Cycle actions and import/export"
+              className="flex h-[44px] w-[38px] items-center justify-center rounded-xl text-slate-900 active:bg-slate-100 cursor-pointer"
+            >
+              {isImporting ? (
+                <Loader2 className="h-5 w-5 animate-spin text-[#0a53a8]" />
+              ) : (
+                <MoreHorizontal className="h-5 w-5" />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Scrollable Content Canvas */}
       <div
         ref={scrollRef}
-        className={`flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3 ${
-          isPreview ? 'pb-4' : 'pb-[84px]'
-        }`}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-5"
       >
         {/* Locked Notice Strip (only when locked) */}
         {isLocked && (
-          <div className="mb-3 flex items-center justify-between rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5">
+          <div className="mt-2.5 flex items-center justify-between rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2">
             <div className="flex items-center gap-2 text-[12px] font-bold text-amber-950">
               <Lock className="h-4 w-4 shrink-0 text-amber-700" />
               <span>Cycle locked (read-only)</span>
@@ -405,7 +484,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
             <button
               type="button"
               onClick={onToggleLock}
-              className="min-h-[36px] rounded-xl bg-amber-900 px-3 text-[11.5px] font-extrabold text-white active:scale-95 cursor-pointer"
+              className="min-h-[34px] rounded-xl bg-amber-900 px-3 text-[11.5px] font-extrabold text-white active:scale-95 cursor-pointer"
             >
               Unlock
             </button>
@@ -415,69 +494,69 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
         {/* TAB 1: PAY CALCULATOR */}
         {activeTab === 'calculator' && (
           <div className="space-y-3">
-            {/* Hero Pay Summary Card */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
-                  Net Pay
-                </span>
-                <span className="font-num tabular-nums text-[12px] font-bold text-slate-600">
-                  {exactNumber(payroll.totalHours)} hrs
-                </span>
-              </div>
-              <div className="mt-0.5 font-num tabular-nums text-[30px] font-extrabold leading-tight tracking-tight text-[#00a933]">
-                {formatCurrency(payroll.netPay)}
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-100 pt-2.5 text-[12px] font-bold text-slate-700">
-                <span className="font-num tabular-nums text-[#158466]">
-                  Gross {formatCurrency(payroll.grossPay)}
-                </span>
-                <span className="text-slate-300" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-num tabular-nums text-[#ff0000]">
-                  Deductions {formatCurrency(payroll.totalDeductions)}
-                </span>
-              </div>
-            </section>
-
-            {/* Quick Action Strip (Import / Export) */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isImporting}
-                onClick={onTriggerImportSheet}
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#0a53a8]/30 bg-white px-3 text-[12.5px] font-extrabold text-[#0a53a8] shadow-xs active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+            {/* Section 1 Wrapper: Sticky Top (Net Pay down through Export + SHIFTS header) stays pinned until Total Hours passes */}
+            <div className="relative">
+              {/* Sticky Block for Pay Calc Top */}
+              <div
+                ref={calcStickyRef}
+                className="sticky top-0 z-20 bg-[#f1f5f9] pt-2.5 pb-0 space-y-2"
               >
-                {isImporting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-                <span>{isImporting ? 'Importing...' : 'Import Sheet'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onExportXlsx}
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#158466] px-3 text-[12.5px] font-extrabold text-white shadow-xs active:scale-[0.98] cursor-pointer"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                <span>Export .xlsx</span>
-              </button>
-            </div>
+                {/* Hero Pay Summary Card */}
+                <section className="rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-center shadow-xs">
+                  <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500">
+                    Net Pay · {exactNumber(payroll.totalHours)} hrs
+                  </div>
+                  <div className="mt-0.5 font-num tabular-nums text-[28px] font-extrabold leading-tight tracking-tight text-[#00a933]">
+                    {formatCurrency(payroll.netPay)}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 border-t border-slate-100 pt-2 text-[12px] font-bold">
+                    <span className="font-num tabular-nums text-[#158466]">
+                      Gross {formatCurrency(payroll.grossPay)}
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-num tabular-nums text-[#ff0000]">
+                      Deductions {formatCurrency(payroll.totalDeductions)}
+                    </span>
+                  </div>
+                </section>
 
-            {/* Shifts Ledger Card */}
-            <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue flex items-center justify-between border-b-2 border-slate-900 px-3.5 py-2.5 text-white">
-                <span className="text-[12px] font-extrabold tracking-[0.06em]">
-                  SHIFTS ({payroll.calculatorRows.length})
-                </span>
-                <span className="text-[11px] font-bold text-blue-100">
-                  Tap shift or hours to edit
-                </span>
+                {/* Quick Action Strip (Import / Export) */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isImporting}
+                    onClick={onTriggerImportSheet}
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#0a53a8]/35 bg-white px-3 text-[12.5px] font-extrabold text-[#0a53a8] shadow-xs active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                  >
+                    {isImporting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}
+                    <span>{isImporting ? 'Importing...' : 'Import Sheet'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onExportXlsx}
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#158466] px-3 text-[12.5px] font-extrabold text-white shadow-xs active:scale-[0.98] cursor-pointer"
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    <span>Export .xlsx</span>
+                  </button>
+                </div>
+
+                {/* Shifts Table Top Header (Seamless top edge of Shifts Card) */}
+                <div className="sheet-header-blue rounded-t-2xl border-x-2 border-t-2 border-b-2 border-slate-900 px-3 py-2 text-center text-white">
+                  <span className="text-[12px] font-extrabold tracking-[0.06em]">
+                    SHIFTS ({payroll.calculatorRows.length})
+                  </span>
+                </div>
               </div>
 
-              <div className="bg-white">
+              {/* Scrollable Shifts Body + Add Shift + TOTAL Hours */}
+              <section className="overflow-hidden rounded-b-2xl border-x-2 border-b-2 border-slate-900 bg-white shadow-xs">
                 {payroll.calculatorRows.length === 0 && (
                   <div className="px-4 py-6 text-center text-[12.5px] font-semibold text-slate-500">
                     No shifts logged yet. Pick a date below to add your first shift.
@@ -488,13 +567,17 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                   const prevRow = idx > 0 ? payroll.calculatorRows[idx - 1] : null;
                   const sameDateAsPrev = !!prevRow && prevRow.dateKey === row.dateKey;
                   const parsedDt = parseDateKey(row.dateKey);
-                  const shortDateText = parsedDt ? formatDayMonthShort(parsedDt) : row.dateLabel;
+                  const weekdayDateText = parsedDt
+                    ? formatShortWeekdayDate(parsedDt)
+                    : row.dateLabel;
                   const isSleep = row.shift === SLEEP_IN;
                   const isAL = row.shift === ANNUAL_LEAVE;
+                  const isScrollTarget = idx === calcScrollTargetIndex;
 
                   return (
                     <div
                       key={`${row.dateKey}-${row.slotIndex}`}
+                      ref={isScrollTarget ? todayCalcRowRef : undefined}
                       className={`px-3 py-2.5 ${
                         idx === 0
                           ? ''
@@ -504,9 +587,9 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        {/* Date Selector */}
+                        {/* Date Selector with Weekday (e.g. "Mon 28 Dec") */}
                         <div
-                          className={`w-[104px] shrink-0 rounded-lg border ${
+                          className={`w-[122px] shrink-0 rounded-lg border ${
                             row.isToday
                               ? 'border-black bg-[#ff0000]'
                               : 'border-[#7ec4a2] bg-[#b7e1cd]'
@@ -515,7 +598,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                           <DateSelectCell
                             cycle={cycle}
                             value={row.dateKey}
-                            displayText={shortDateText}
+                            displayText={weekdayDateText}
                             isToday={row.isToday}
                             disabled={isLocked}
                             touchFriendly
@@ -534,7 +617,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                             options={CALCULATOR_SHIFT_OPTIONS}
                             disabled={isLocked}
                             touchFriendly
-                            ariaLabel={`Shift for ${row.dateLabel}`}
+                            ariaLabel={`Shift for ${weekdayDateText}`}
                             onChange={(val) => {
                               if (val === BLANK_LABEL) {
                                 onClearCalculatorRow(row.dateKey, row.slotIndex);
@@ -552,9 +635,9 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                           type="button"
                           disabled={isLocked}
                           onClick={() => onClickCalculatorHours(row)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[12px] font-bold text-slate-800 active:bg-slate-200 disabled:opacity-70 cursor-pointer"
+                          className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-center text-[12px] font-bold text-slate-800 active:bg-slate-200 disabled:opacity-70 cursor-pointer"
                         >
-                          <Clock className="h-3.5 w-3.5 text-[#0a53a8]" />
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-[#0a53a8]" />
                           <span className="font-num tabular-nums">
                             {isSleep
                               ? 'Sleep-In'
@@ -567,7 +650,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                           )}
                         </button>
 
-                        <div className="flex items-baseline gap-2 font-num tabular-nums">
+                        <div className="flex items-baseline justify-center gap-2 font-num tabular-nums text-center">
                           <span className="text-[11px] font-semibold text-slate-500">
                             {formatCurrency(row.rate)}
                           </span>
@@ -582,12 +665,12 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
 
                 {/* Single Blank Add-Shift Row */}
                 <div className="border-t-2 border-slate-900 bg-[#f8fafc] px-3 py-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.07em] text-slate-500">
+                  <div className="mb-1.5 text-center text-[10.5px] font-extrabold uppercase tracking-[0.07em] text-slate-500">
                     Add Shift
                   </div>
                   <div className="flex items-center gap-2">
                     <div
-                      className={`w-[116px] shrink-0 rounded-lg border ${
+                      className={`w-[122px] shrink-0 rounded-lg border ${
                         pendingDate
                           ? 'border-[#7ec4a2] bg-[#b7e1cd]'
                           : 'border-dashed border-slate-400 bg-white'
@@ -596,6 +679,11 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                       <DateSelectCell
                         cycle={cycle}
                         value={pendingDate}
+                        displayText={
+                          pendingDate && parseDateKey(pendingDate)
+                            ? formatShortWeekdayDate(parseDateKey(pendingDate)!)
+                            : undefined
+                        }
                         placeholder="+ Date"
                         disabled={isLocked}
                         touchFriendly
@@ -620,34 +708,34 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                   </div>
                 </div>
 
-                {/* Total Footer Row */}
-                <div className="flex items-center justify-between border-t-2 border-slate-900 bg-[#edf2f7] px-3.5 py-2.5">
+                {/* Total Hours Footer Row (Sticky top block scrolls away right after this row!) */}
+                <div className="grid grid-cols-2 items-center border-t-2 border-slate-900 bg-[#edf2f7] px-3 py-2.5 text-center">
                   <span className="text-[12px] font-extrabold tracking-wide text-slate-950">
-                    TOTAL ({exactNumber(payroll.totalHours)} hrs)
+                    TOTAL HOURS: {exactNumber(payroll.totalHours)}
                   </span>
                   <span className="font-num tabular-nums text-[15px] font-extrabold text-[#158466]">
                     {formatCurrency(payroll.grossPay)}
                   </span>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
 
-            {/* Deductions & Net Pay Summary Card */}
+            {/* Section 2: Payslip Breakdown (When this rises to top, the Pay Calc sticky top block naturally disappears while top cycle banner remains!) */}
             <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue flex items-center justify-between border-b-2 border-slate-900 px-3.5 py-2 text-white">
-                <span className="text-[12px] font-extrabold tracking-[0.06em]">
+              <div className="sheet-header-blue relative flex items-center justify-center border-b-2 border-slate-900 px-3.5 py-2 text-white">
+                <span className="text-center text-[12px] font-extrabold tracking-[0.06em]">
                   PAYSLIP BREAKDOWN
                 </span>
                 <button
                   type="button"
                   onClick={onToggleHiddenCols}
-                  className="rounded-md border border-white/40 bg-black/15 px-2 py-0.5 text-[10.5px] font-bold text-white cursor-pointer"
+                  className="absolute right-2.5 rounded-md border border-white/40 bg-black/15 px-2 py-0.5 text-[10px] font-bold text-white cursor-pointer"
                 >
                   {showHiddenCols ? 'Hide G,H,J' : 'Show G,H,J'}
                 </button>
               </div>
-              <div className="divide-y divide-slate-200 text-[13px]">
-                <div className="flex items-center justify-between px-3.5 py-2.5">
+              <div className="divide-y divide-slate-200 text-center text-[13px]">
+                <div className="grid grid-cols-2 items-center px-3 py-2.5">
                   <span className="font-bold text-slate-700">Gross Pay</span>
                   <span className="font-num tabular-nums font-extrabold text-[#158466]">
                     {formatCurrency(payroll.grossPay)}
@@ -655,25 +743,23 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                 </div>
                 {showHiddenCols && (
                   <>
-                    <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 text-[12px]">
-                      <span className="font-semibold text-slate-600">
-                        Col G · Pension Amount (5%)
-                      </span>
+                    <div className="grid grid-cols-2 items-center bg-slate-50 px-3 py-2 text-[12px]">
+                      <span className="font-semibold text-slate-600">Pension Amount (5%)</span>
                       <span className="font-num tabular-nums font-bold text-slate-800">
                         {formatCurrency(payroll.pensionContribution)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 text-[12px]">
+                    <div className="grid grid-cols-2 items-center bg-slate-50 px-3 py-2 text-[12px]">
                       <span className="font-semibold text-slate-600">
-                        Col H · Tax Relief (20%)
+                        Pension Tax Relief (20%)
                       </span>
                       <span className="font-num tabular-nums font-bold text-slate-800">
                         {formatCurrency(payroll.pensionTaxRelief)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 text-[12px]">
+                    <div className="grid grid-cols-2 items-center bg-slate-50 px-3 py-2 text-[12px]">
                       <span className="font-semibold text-slate-600">
-                        Col J · Employer (3%)
+                        Employer Contribution (3%)
                       </span>
                       <span className="font-num tabular-nums font-bold text-slate-800">
                         {formatCurrency(payroll.employerContribution)}
@@ -681,25 +767,25 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                     </div>
                   </>
                 )}
-                <div className="flex items-center justify-between px-3.5 py-2.5">
+                <div className="grid grid-cols-2 items-center px-3 py-2.5">
                   <span className="font-semibold text-slate-700">Pension Deduction</span>
                   <span className="font-num tabular-nums font-bold text-slate-900">
                     {formatCurrency(payroll.pensionDeduction)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between px-3.5 py-2.5">
+                <div className="grid grid-cols-2 items-center px-3 py-2.5">
                   <span className="font-semibold text-slate-700">Income Tax (20%)</span>
                   <span className="font-num tabular-nums font-bold text-slate-900">
                     {formatCurrency(payroll.incomeTax)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between px-3.5 py-2.5">
+                <div className="grid grid-cols-2 items-center px-3 py-2.5">
                   <span className="font-semibold text-slate-700">National Insurance (8%)</span>
                   <span className="font-num tabular-nums font-bold text-slate-900">
                     {formatCurrency(payroll.nationalInsurance)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between bg-red-50/60 px-3.5 py-2.5">
+                <div className="grid grid-cols-2 items-center bg-red-50/60 px-3 py-2.5">
                   <span className="font-extrabold text-[#cc0000]">
                     Total Deductions ({dedPct.toFixed(1)}%)
                   </span>
@@ -707,7 +793,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                     {formatCurrency(payroll.totalDeductions)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between bg-emerald-50/70 px-3.5 py-3">
+                <div className="grid grid-cols-2 items-center bg-emerald-50/70 px-3 py-3">
                   <span className="text-[14px] font-extrabold text-[#007a24]">
                     Net Pay ({netPct.toFixed(1)}%)
                   </span>
@@ -740,169 +826,245 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
         {/* TAB 2: CALENDAR */}
         {activeTab === 'calendar' && (
           <div className="space-y-3">
-            {/* 5-Week Selector Strip */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
-              <div className="grid grid-cols-5 gap-1.5">
-                {weeklyStats.map((wk, idx) => {
-                  const selected = idx === selectedWeekIdx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setSelectedWeekIdx(idx)}
-                      className={`flex min-h-[50px] flex-col items-center justify-center rounded-xl border px-1 py-1.5 transition-colors cursor-pointer ${
-                        selected
-                          ? 'border-[#0a53a8] bg-[#0a53a8] text-white shadow-xs'
-                          : 'border-slate-200 bg-slate-50 text-slate-800 active:bg-slate-200'
-                      }`}
-                    >
-                      <span className="text-[10.5px] font-extrabold">Wk {idx + 1}</span>
-                      <span
-                        className={`font-num tabular-nums text-[10px] font-bold ${
-                          selected ? 'text-blue-100' : 'text-slate-500'
-                        }`}
-                      >
-                        {exactNumber(wk.totalHours)}h
-                        {wk.sleepCount > 0 ? `+${wk.sleepCount}S` : ''}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Section 1 Wrapper: Sticky Top down through WEEK X SCHEDULE heading stays pinned while scrolling week days */}
+            <div className="relative">
+              <div
+                ref={calStickyRef}
+                className="sticky top-0 z-20 bg-[#f1f5f9] pt-2.5 pb-0 space-y-2"
+              >
+                {/* 5-Week Selector Strip + Bold Weekly Summary */}
+                <section className="rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {weeklyStats.map((wk, idx) => {
+                      const selected = idx === selectedWeekIdx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setSelectedWeekIdx(idx);
+                            setInspectedDateKey(null);
+                          }}
+                          className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-center transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#0a53a8] bg-[#0a53a8] text-white shadow-xs'
+                              : 'border-slate-200 bg-slate-50 text-slate-800 active:bg-slate-200'
+                          }`}
+                        >
+                          <span className="text-[10.5px] font-extrabold">Wk {idx + 1}</span>
+                          <span
+                            className={`font-num tabular-nums text-[10px] font-bold ${
+                              selected ? 'text-blue-100' : 'text-slate-500'
+                            }`}
+                          >
+                            {exactNumber(wk.totalHours)}h
+                            {wk.sleepCount > 0 ? `+${wk.sleepCount}S` : ''}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              {/* Bold Weekly Summary Banner */}
-              {activeWeekStats && (
-                <div className="mt-2.5 flex items-center justify-between rounded-xl bg-slate-100 px-3 py-2">
-                  <span className="text-[11.5px] font-bold text-slate-600">
-                    Week {selectedWeekIdx + 1} · {activeWeekStats.span}
-                  </span>
-                  <span className="font-num text-[12.5px] font-extrabold text-slate-950">
-                    {activeWeekStats.label}
+                  {/* Bold Weekly Summary Banner */}
+                  {activeWeekStats && (
+                    <div className="mt-2 flex flex-col items-center justify-center rounded-xl bg-slate-100 px-3 py-1.5 text-center">
+                      <span className="text-[11px] font-bold text-slate-600">
+                        Week {selectedWeekIdx + 1} · {activeWeekStats.span}
+                      </span>
+                      <span className="font-num text-[12.5px] font-extrabold text-slate-950">
+                        {activeWeekStats.label}
+                      </span>
+                    </div>
+                  )}
+                </section>
+
+                {/* WEEK X SCHEDULE Heading (Pinned directly under 5-Week Strip) */}
+                <div className="sheet-header-blue rounded-t-2xl border-x-2 border-t-2 border-b-2 border-slate-900 px-3.5 py-2 text-center text-white">
+                  <span className="text-[12px] font-extrabold tracking-[0.06em]">
+                    WEEK {selectedWeekIdx + 1} SCHEDULE
                   </span>
                 </div>
-              )}
-            </section>
-
-            {/* 7-Day Interactive Shift Cards */}
-            <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue flex items-center justify-between border-b-2 border-slate-900 px-3.5 py-2 text-white">
-                <span className="text-[12px] font-extrabold tracking-[0.06em]">
-                  WEEK {selectedWeekIdx + 1} SCHEDULE
-                </span>
-                <span className="text-[10.5px] font-bold text-blue-100">2 slots per day</span>
               </div>
 
-              <div className="divide-y divide-slate-200">
-                {activeWeek.map((dt, dayIdx) => {
-                  const inCycle = isInCycle(dt, cycle);
-                  const dateKey = makeDateKey(dt);
-                  const isTodayCell = inCycle && sameCalendarDate(dt, today);
-                  const rec = inCycle
-                    ? normalizeRecord(activeStore[dateKey] || emptyRecord())
-                    : emptyRecord();
-                  const s1 = rec.s1;
-                  const s2 = rec.s2;
-                  const h1 = typeof rec.h1 === 'number' ? rec.h1 : 0;
-                  const h2 = typeof rec.h2 === 'number' ? rec.h2 : 0;
+              {/* 7-Day Interactive Shift Cards */}
+              <section className="overflow-hidden rounded-b-2xl border-x-2 border-b-2 border-slate-900 bg-white shadow-xs">
+                <div className="divide-y divide-slate-200">
+                  {activeWeek.map((dt, dayIdx) => {
+                    const inCycle = isInCycle(dt, cycle);
+                    const dateKey = makeDateKey(dt);
+                    const isTodayCell = inCycle && sameCalendarDate(dt, today);
+                    const rec = inCycle
+                      ? normalizeRecord(activeStore[dateKey] || emptyRecord())
+                      : emptyRecord();
+                    const s1 = rec.s1;
+                    const s2 = rec.s2;
+                    const h1 = typeof rec.h1 === 'number' ? rec.h1 : 0;
+                    const h2 = typeof rec.h2 === 'number' ? rec.h2 : 0;
+                    const hasAnyWorkShift = isWorkShift(s1) || isWorkShift(s2);
+                    const isInspected = inspectedDateKey === dateKey;
 
-                  if (!inCycle) {
+                    if (!inCycle) {
+                      return null;
+                    }
+
                     return (
                       <div
                         key={dateKey}
-                        className="flex items-center justify-between bg-slate-50 px-3 py-2 text-[12px] text-slate-400"
+                        ref={isTodayCell ? todayCalRowRef : undefined}
+                        className="p-2.5"
                       >
-                        <span className="font-bold">
-                          {WEEKDAY_SHORT[dayIdx]} {formatDayMonthShort(dt)}
-                        </span>
-                        <span className="text-[11px] font-semibold">Outside cycle</span>
+                        <div className="flex items-stretch gap-2.5">
+                          {/* Left Tappable Date Box (Tap to show shift time(s)) */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectedDateKey((cur) => (cur === dateKey ? null : dateKey))
+                            }
+                            aria-expanded={isInspected}
+                            title="Tap to view shift time"
+                            className={`flex w-[66px] shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-2 text-center transition-transform active:scale-[0.97] cursor-pointer ${
+                              isTodayCell
+                                ? 'border-black bg-[#ff0000] text-white'
+                                : isInspected
+                                  ? 'border-[#0a53a8] bg-[#b7e1cd] text-slate-950 ring-2 ring-[#0a53a8]/40'
+                                  : 'border-[#7ec4a2] bg-[#b7e1cd] text-slate-950'
+                            }`}
+                          >
+                            <span className="text-[10px] font-extrabold uppercase tracking-wide opacity-85">
+                              {WEEKDAY_SHORT[dayIdx]}
+                            </span>
+                            <span className="font-num text-[13px] font-extrabold leading-tight">
+                              {formatDayMonthShort(dt)}
+                            </span>
+                          </button>
+
+                          {/* Right Shift Area: Merged 1 tall box (height of 2) if no shift selected, split into 2 once a shift is selected */}
+                          <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+                            {!hasAnyWorkShift ? (
+                              <ShiftSelectCell
+                                value={s1}
+                                placeholder=""
+                                options={CALENDAR_SHIFT_OPTIONS}
+                                disabled={isLocked}
+                                touchFriendly
+                                tall
+                                ariaLabel={`Shift for ${WEEKDAY_SHORT[dayIdx]} ${formatDayMonthShort(dt)}`}
+                                onChange={(val) => handleCalendarDropdownChange(dateKey, 1, val)}
+                              />
+                            ) : (
+                              <>
+                                {/* Slot 1 */}
+                                <div className="flex items-center gap-1.5">
+                                  <div className="min-w-0 flex-1">
+                                    <ShiftSelectCell
+                                      value={s1}
+                                      placeholder=""
+                                      options={CALENDAR_SHIFT_OPTIONS}
+                                      disabled={isLocked}
+                                      touchFriendly
+                                      ariaLabel={`Slot 1 for ${formatDayMonthShort(dt)}`}
+                                      onChange={(val) =>
+                                        handleCalendarDropdownChange(dateKey, 1, val)
+                                      }
+                                    />
+                                  </div>
+                                  {isWorkShift(s1) && s1 !== SLEEP_IN && (
+                                    <button
+                                      type="button"
+                                      disabled={isLocked}
+                                      onClick={() => onClickCalendarHours(dateKey, 1, s1, rec.n1)}
+                                      className="flex min-h-[40px] min-w-[52px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-2 font-num tabular-nums text-[12px] font-extrabold text-slate-900 active:bg-slate-200 cursor-pointer"
+                                    >
+                                      {exactNumber(h1)}h
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Slot 2 */}
+                                <div className="flex items-center gap-1.5">
+                                  <div className="min-w-0 flex-1">
+                                    <ShiftSelectCell
+                                      value={s2}
+                                      placeholder=""
+                                      options={CALENDAR_SHIFT_OPTIONS}
+                                      disabled={isLocked}
+                                      touchFriendly
+                                      ariaLabel={`Slot 2 for ${formatDayMonthShort(dt)}`}
+                                      onChange={(val) =>
+                                        handleCalendarDropdownChange(dateKey, 2, val)
+                                      }
+                                    />
+                                  </div>
+                                  {isWorkShift(s2) && s2 !== SLEEP_IN && (
+                                    <button
+                                      type="button"
+                                      disabled={isLocked}
+                                      onClick={() => onClickCalendarHours(dateKey, 2, s2, rec.n2)}
+                                      className="flex min-h-[40px] min-w-[52px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-2 font-num tabular-nums text-[12px] font-extrabold text-slate-900 active:bg-slate-200 cursor-pointer"
+                                    >
+                                      {exactNumber(h2)}h
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Shift Time Reveal Panel when Date on Left is Tapped */}
+                        {isInspected && (
+                          <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-center">
+                            <div className="text-[10.5px] font-extrabold uppercase tracking-wide text-[#0a53a8]">
+                              {formatShortWeekdayDate(dt)} · Shift Timing
+                            </div>
+                            {!hasAnyWorkShift ? (
+                              <div className="mt-1 text-[12px] font-semibold text-slate-500">
+                                {s1 === OFF ? 'Off Day' : 'No shift scheduled on this date'}
+                              </div>
+                            ) : (
+                              <div className="mt-1 space-y-1 text-[12px] font-bold text-slate-900">
+                                {isWorkShift(s1) && (
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#0a53a8]" />
+                                    <span>
+                                      {s1}: {formatSlotTimeText(s1, rec.h1, rec.n1)}
+                                    </span>
+                                  </div>
+                                )}
+                                {isWorkShift(s2) && (
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#0a53a8]" />
+                                    <span>
+                                      {s2}: {formatSlotTimeText(s2, rec.h2, rec.n2)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
-                  }
+                  })}
+                </div>
+              </section>
+            </div>
 
-                  return (
-                    <div key={dateKey} className="flex items-stretch gap-2.5 p-2.5">
-                      {/* Left Date Column */}
-                      <div
-                        className={`flex w-[64px] shrink-0 flex-col items-center justify-center rounded-xl border px-1 py-2 text-center ${
-                          isTodayCell
-                            ? 'border-black bg-[#ff0000] text-white'
-                            : 'border-[#7ec4a2] bg-[#b7e1cd] text-slate-950'
-                        }`}
-                      >
-                        <span className="text-[10px] font-extrabold uppercase tracking-wide opacity-85">
-                          {WEEKDAY_SHORT[dayIdx]}
-                        </span>
-                        <span className="font-num text-[13px] font-extrabold leading-tight">
-                          {formatDayMonthShort(dt)}
-                        </span>
-                      </div>
-
-                      {/* Right 2 Interactive Shift Slots */}
-                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        {/* Slot 1 */}
-                        <div className="flex items-center gap-1.5">
-                          <div className="min-w-0 flex-1">
-                            <ShiftSelectCell
-                              value={s1}
-                              placeholder="Off / Slot 1"
-                              options={CALENDAR_SHIFT_OPTIONS}
-                              disabled={isLocked}
-                              touchFriendly
-                              ariaLabel={`Slot 1 for ${formatDayMonthShort(dt)}`}
-                              onChange={(val) => handleCalendarDropdownChange(dateKey, 1, val)}
-                            />
-                          </div>
-                          {isWorkShift(s1) && s1 !== SLEEP_IN && (
-                            <button
-                              type="button"
-                              disabled={isLocked}
-                              onClick={() => onClickCalendarHours(dateKey, 1, s1, rec.n1)}
-                              className="flex min-h-[40px] min-w-[52px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-2 font-num tabular-nums text-[12px] font-extrabold text-slate-900 active:bg-slate-200 cursor-pointer"
-                            >
-                              {exactNumber(h1)}h
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Slot 2 */}
-                        <div className="flex items-center gap-1.5">
-                          <div className="min-w-0 flex-1">
-                            <ShiftSelectCell
-                              value={s2}
-                              placeholder="Off / Slot 2"
-                              options={CALENDAR_SHIFT_OPTIONS}
-                              disabled={isLocked}
-                              touchFriendly
-                              ariaLabel={`Slot 2 for ${formatDayMonthShort(dt)}`}
-                              onChange={(val) => handleCalendarDropdownChange(dateKey, 2, val)}
-                            />
-                          </div>
-                          {isWorkShift(s2) && s2 !== SLEEP_IN && (
-                            <button
-                              type="button"
-                              disabled={isLocked}
-                              onClick={() => onClickCalendarHours(dateKey, 2, s2, rec.n2)}
-                              className="flex min-h-[40px] min-w-[52px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-2 font-num tabular-nums text-[12px] font-extrabold text-slate-900 active:bg-slate-200 cursor-pointer"
-                            >
-                              {exactNumber(h2)}h
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Plain-White Shift Breakdown Table (Matching Sheet B) */}
+            {/* SHIFT BREAKDOWN Table (With Column Headings & All Texts Centred) */}
             <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-white">
+              <div className="sheet-header-blue border-b-2 border-slate-900 px-3 py-2 text-center text-white">
                 <span className="text-[12px] font-extrabold tracking-[0.06em]">
-                  CYCLE SHIFT BREAKDOWN
+                  SHIFT BREAKDOWN
                 </span>
               </div>
-              <div className="divide-y divide-slate-200 bg-white text-[12.5px]">
+              {/* Explicit Column Headings with Vertical Borders */}
+              <div className="grid grid-cols-[1.35fr_0.5fr_0.75fr_0.95fr] items-stretch divide-x divide-slate-400 border-b-2 border-slate-900 bg-slate-100 text-center text-[10.5px] font-extrabold tracking-wide text-slate-900">
+                <span className="px-1.5 py-1.5">SHIFTS</span>
+                <span className="px-1 py-1.5">QTY</span>
+                <span className="px-1 py-1.5">HOURS</span>
+                <span className="px-1.5 py-1.5">AMOUNT</span>
+              </div>
+              <div className="divide-y divide-slate-300 bg-white text-center text-[12px]">
                 {TRACKED_SHIFTS.map((sh) => {
                   const cnt = payroll.counts[sh] || 0;
                   const hrs = payroll.hours[sh] || 0;
@@ -910,52 +1072,40 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                   return (
                     <div
                       key={sh}
-                      className="grid grid-cols-[1fr_34px_56px_78px] items-center bg-white px-3 py-2"
+                      className="grid grid-cols-[1.35fr_0.5fr_0.75fr_0.95fr] items-stretch divide-x divide-slate-300 bg-white text-center"
                     >
-                      <span className="truncate font-bold text-slate-900">{sh}</span>
-                      <span className="text-center font-num tabular-nums font-bold text-slate-700">
+                      <span className="truncate px-1.5 py-2 font-bold text-slate-900">{sh}</span>
+                      <span className="px-1 py-2 font-num tabular-nums font-bold text-slate-700">
                         {cnt}
                       </span>
-                      <span className="text-right font-num tabular-nums font-bold text-slate-700">
-                        {exactNumber(hrs)}h
+                      <span className="px-1 py-2 font-num tabular-nums font-bold text-slate-700">
+                        {exactNumber(hrs)}
                       </span>
-                      <span className="text-right font-num tabular-nums font-extrabold text-slate-950">
+                      <span className="px-1.5 py-2 font-num tabular-nums font-extrabold text-slate-950">
                         {formatCurrency(amt)}
                       </span>
                     </div>
                   );
                 })}
-                <div className="grid grid-cols-2 divide-x divide-slate-200 bg-white text-center">
+                <div className="grid grid-cols-2 divide-x divide-slate-300 bg-white text-center">
                   <div className="py-2 font-num font-extrabold text-slate-900">
-                    Off: {payroll.dayOffCount}
+                    Off: {payroll.dayOffCount} {payroll.dayOffCount === 1 ? 'Day' : 'Days'}
                   </div>
                   <div className="py-2 font-num font-extrabold text-slate-900">
-                    Worked: {payroll.workedDays}
+                    Worked: {payroll.workedDays} {payroll.workedDays === 1 ? 'Day' : 'Days'}
                   </div>
                 </div>
-                <div className="flex items-center justify-between border-t-2 border-slate-900 bg-white px-3.5 py-2.5">
-                  <span className="font-extrabold text-slate-950">Total Hours</span>
-                  <span className="font-num tabular-nums font-extrabold text-slate-950">
-                    {exactNumber(payroll.totalHours)} hrs
-                  </span>
+                <div className="border-t-2 border-slate-900 bg-white px-3 py-2.5 text-center font-num font-extrabold text-slate-950">
+                  Total Hours: {exactNumber(payroll.totalHours)}
                 </div>
-                <div className="flex items-center justify-between bg-[#158466] px-3.5 py-2 text-white">
-                  <span className="font-extrabold">Grosspay</span>
-                  <span className="font-num tabular-nums font-extrabold">
-                    {formatCurrency(payroll.grossPay)}
-                  </span>
+                <div className="bg-[#158466] px-3 py-2 text-center font-num font-extrabold text-white">
+                  Grosspay: {formatCurrency(payroll.grossPay)}
                 </div>
-                <div className="flex items-center justify-between bg-[#ff0000] px-3.5 py-2 text-white">
-                  <span className="font-extrabold">Deductions</span>
-                  <span className="font-num tabular-nums font-extrabold">
-                    {formatCurrency(payroll.totalDeductions)}
-                  </span>
+                <div className="bg-[#ff0000] px-3 py-2 text-center font-num font-extrabold text-white">
+                  Deductions: {formatCurrency(payroll.totalDeductions)}
                 </div>
-                <div className="flex items-center justify-between bg-[#00a933] px-3.5 py-2.5 text-white">
-                  <span className="font-extrabold">Netpay</span>
-                  <span className="font-num tabular-nums text-[15px] font-extrabold">
-                    {formatCurrency(payroll.netPay)}
-                  </span>
+                <div className="bg-[#00a933] px-3 py-2.5 text-center font-num text-[14.5px] font-extrabold text-white">
+                  Netpay: {formatCurrency(payroll.netPay)}
                 </div>
               </div>
             </section>
@@ -971,18 +1121,18 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
           </div>
         )}
 
-        {/* TAB 3: SETTINGS */}
+        {/* TAB 3: SETTINGS (3-Cycle Summary Removed, No 'UK', Full Formula Reference) */}
         {activeTab === 'settings' && (
-          <div className="space-y-3">
+          <div className="space-y-3 pt-2.5">
             {/* Forward-Only Scope Banner */}
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 leading-snug">
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-center text-[12px] font-semibold text-slate-800 leading-snug">
               Updates here apply from <strong className="text-[#0a53a8]">{cycle.shortTitle}</strong>{' '}
               forward. Previous cycles keep their earlier rates.
             </div>
 
             {/* Pay Rates Card */}
             <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-white">
+              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-center text-white">
                 <span className="text-[12px] font-extrabold tracking-[0.06em]">
                   PAY RATES ({cycle.shortTitle} FORWARD)
                 </span>
@@ -1029,7 +1179,10 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                       idx > 0 ? 'pt-2.5' : ''
                     }`}
                   >
-                    <label htmlFor={field.id} className="text-[13px] font-bold text-slate-900">
+                    <label
+                      htmlFor={field.id}
+                      className="flex-1 text-center text-[13px] font-bold text-slate-900"
+                    >
                       {field.label}
                       <span className="ml-1 text-[11px] font-semibold text-slate-500">
                         {field.suffix}
@@ -1052,7 +1205,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                             e.currentTarget.blur();
                           }
                         }}
-                        className="h-[44px] w-full rounded-xl border-2 border-slate-300 bg-white pl-7 pr-3 text-right font-num tabular-nums text-[14px] font-extrabold text-slate-950 outline-none focus:border-[#0a53a8] disabled:bg-slate-100 disabled:text-slate-500"
+                        className="h-[44px] w-full rounded-xl border-2 border-slate-300 bg-white pl-7 pr-3 text-center font-num tabular-nums text-[14px] font-extrabold text-slate-950 outline-none focus:border-[#0a53a8] disabled:bg-slate-100 disabled:text-slate-500"
                       />
                     </div>
                   </div>
@@ -1060,11 +1213,11 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
               </div>
             </section>
 
-            {/* Thresholds Card */}
+            {/* Thresholds Card (No 'UK') */}
             <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-white">
+              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-center text-white">
                 <span className="text-[12px] font-extrabold tracking-[0.06em]">
-                  UK MONTHLY THRESHOLDS
+                  MONTHLY THRESHOLDS
                 </span>
               </div>
               <div className="divide-y divide-slate-200 p-3 space-y-2.5">
@@ -1096,7 +1249,10 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                       idx > 0 ? 'pt-2.5' : ''
                     }`}
                   >
-                    <label htmlFor={field.id} className="text-[13px] font-bold text-slate-900">
+                    <label
+                      htmlFor={field.id}
+                      className="flex-1 text-center text-[13px] font-bold text-slate-900"
+                    >
                       {field.label}
                     </label>
                     <div className="relative flex w-[124px] items-center">
@@ -1116,7 +1272,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                             e.currentTarget.blur();
                           }
                         }}
-                        className="h-[44px] w-full rounded-xl border-2 border-slate-300 bg-white pl-7 pr-3 text-right font-num tabular-nums text-[14px] font-extrabold text-slate-950 outline-none focus:border-[#0a53a8] disabled:bg-slate-100 disabled:text-slate-500"
+                        className="h-[44px] w-full rounded-xl border-2 border-slate-300 bg-white pl-7 pr-3 text-center font-num tabular-nums text-[14px] font-extrabold text-slate-950 outline-none focus:border-[#0a53a8] disabled:bg-slate-100 disabled:text-slate-500"
                       />
                     </div>
                   </div>
@@ -1124,52 +1280,23 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
               </div>
             </section>
 
-            {/* 3-Cycle Summary Table */}
+            {/* Full Payroll Formula Reference (No 'UK', All Formulas Written Out & Centred) */}
             <section className="overflow-hidden rounded-2xl border-2 border-slate-900 bg-white shadow-xs">
-              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-white">
+              <div className="sheet-header-blue border-b-2 border-slate-900 px-3.5 py-2 text-center text-white">
                 <span className="text-[12px] font-extrabold tracking-[0.06em]">
-                  3-CYCLE SUMMARY
+                  PAYROLL FORMULA REFERENCE
                 </span>
               </div>
-              <div className="grid grid-cols-[1fr_92px_92px] border-b border-slate-300 bg-slate-100 px-3 py-1.5 text-[10.5px] font-extrabold text-slate-700">
-                <span>CYCLE</span>
-                <span className="text-right">NET PAY</span>
-                <span className="text-right">DEDUCTIONS</span>
-              </div>
-              <div className="divide-y divide-slate-200">
-                {comparison.map((item) => (
-                  <button
-                    key={item.cycleKey}
-                    type="button"
-                    onClick={() => onNavigateCycle(item.cycleKey)}
-                    className={`grid min-h-[46px] w-full grid-cols-[1fr_92px_92px] items-center px-3 text-left text-[12.5px] active:bg-blue-50 cursor-pointer ${
-                      item.isCurrent ? 'bg-blue-50/70' : 'bg-white'
-                    }`}
-                  >
-                    <span
-                      className={`font-extrabold ${
-                        item.isCurrent ? 'text-[#0a53a8]' : 'text-slate-900'
-                      }`}
-                    >
-                      {item.label}
-                    </span>
-                    <span className="text-right font-num tabular-nums font-extrabold text-[#00a933]">
-                      {formatCurrency(item.netPay)}
-                    </span>
-                    <span className="text-right font-num tabular-nums font-extrabold text-[#ff0000]">
-                      {formatCurrency(item.deductions)}
-                    </span>
-                  </button>
+              <div className="divide-y divide-slate-200 bg-white text-center">
+                {FULL_FORMULA_REFERENCE.map((item) => (
+                  <div key={item.label} className="px-3.5 py-2.5">
+                    <div className="text-[12.5px] font-extrabold text-slate-950">{item.label}</div>
+                    <div className="mt-0.5 text-[12px] font-semibold text-slate-700">
+                      {item.formula}
+                    </div>
+                  </div>
                 ))}
               </div>
-            </section>
-
-            {/* Statutory Formula Reference */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 text-[11.5px] text-slate-600 space-y-1">
-              <div className="font-extrabold text-slate-900">UK Payroll Formula Reference</div>
-              <div>· Income Tax: 20% above Tax-free Threshold</div>
-              <div>· National Insurance: 8% above Tax-free Threshold</div>
-              <div>· Pension: 4% net employee deduction above Pension Threshold</div>
             </section>
           </div>
         )}
@@ -1179,12 +1306,10 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
       {toast && (
         <div
           role="status"
-          className={`${
-            isPreview ? 'absolute bottom-[70px]' : 'fixed bottom-[76px]'
-          } inset-x-3 z-40 rounded-2xl border-2 border-slate-900 bg-white px-3.5 py-2.5 shadow-xl`}
+          className="absolute bottom-[68px] inset-x-3 z-40 rounded-2xl border-2 border-slate-900 bg-white px-3.5 py-2.5 shadow-xl"
         >
           <div className="flex items-start justify-between gap-2.5">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 text-center">
               <div className="text-[12px] font-extrabold text-slate-950">{toast.title}</div>
               <div className="mt-0.5 text-[11.5px] font-medium text-slate-600 leading-snug">
                 {toast.message}
@@ -1202,12 +1327,12 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
         </div>
       )}
 
-      {/* Slim Sticky Bottom Tab Bar (60px — total sticky bars = 112px < 15% of 844px) */}
+      {/* Slim Bottom Tab Bar (Pinned cleanly below scroll container) */}
       <nav
         aria-label="Mobile sheet navigation"
-        className={`${
-          isPreview ? 'sticky bottom-0' : 'fixed bottom-0 inset-x-0 pb-[env(safe-area-inset-bottom)]'
-        } z-30 grid h-[60px] shrink-0 grid-cols-3 border-t border-slate-300 bg-white/95 backdrop-blur-md`}
+        className={`z-30 grid h-[60px] shrink-0 grid-cols-3 border-t border-slate-300 bg-white/95 backdrop-blur-md ${
+          isPreview ? '' : 'pb-[env(safe-area-inset-bottom)]'
+        }`}
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -1233,9 +1358,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
       {/* Bottom Action Drawer (Sheet Menu for Import, Export, Lock, Backup, Restore, Clear) */}
       {actionsOpen && (
         <div
-          className={`${
-            isPreview ? 'absolute' : 'fixed'
-          } inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[2px]`}
+          className="absolute inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[2px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setActionsOpen(false);
           }}
@@ -1312,7 +1435,7 @@ export const MobilePhoneApp: React.FC<MobilePhoneAppProps> = ({
                   className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[13.5px] font-bold text-slate-900 active:bg-slate-100 cursor-pointer"
                 >
                   <Columns3 className="h-4.5 w-4.5 text-slate-700" />
-                  <span>{showHiddenCols ? 'Hide Columns G, H, J' : 'Show Columns G, H, J'}</span>
+                  <span>{showHiddenCols ? 'Hide G, H, J' : 'Show G, H, J'}</span>
                 </button>
               )}
 

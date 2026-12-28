@@ -55,16 +55,21 @@ const STORAGE_KEY = 'PAY_CALCULATOR_LOCAL_WORKBOOK_V86';
 
 function loadWorkbook(): PersistedWorkbookState {
   const base = createInitialWorkbookState();
+  const currentCycleKey = getCurrentPaymentCycle().startKey;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return base;
+    if (!raw) {
+      return { ...base, selectedCycleKey: currentCycleKey };
+    }
     const parsed = JSON.parse(raw) as Partial<PersistedWorkbookState>;
     if (!parsed || typeof parsed !== 'object' || !parsed.stores) {
-      return base;
+      return { ...base, selectedCycleKey: currentCycleKey };
     }
     return {
       ...base,
       ...parsed,
+      // Always open the app on the current payment cycle while retaining all saved cycles
+      selectedCycleKey: currentCycleKey,
       rateBase: parsed.rateBase || base.rateBase,
       rateEvents: parsed.rateEvents || {},
       rateOverrides: parsed.rateOverrides || {},
@@ -75,7 +80,7 @@ function loadWorkbook(): PersistedWorkbookState {
       alBookings: parsed.alBookings || {},
     };
   } catch {
-    return base;
+    return { ...base, selectedCycleKey: currentCycleKey };
   }
 }
 
@@ -204,10 +209,10 @@ export function usePayrollStore() {
         // Ignore storage quota issues
       }
     };
-    const timer = window.setTimeout(persistNow, 120);
+    // Save immediately so imports and edits are never lost when leaving or navigating
+    persistNow();
     window.addEventListener('beforeunload', persistNow);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener('beforeunload', persistNow);
     };
   }, [state]);

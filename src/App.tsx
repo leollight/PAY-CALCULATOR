@@ -98,8 +98,12 @@ export default function App() {
   );
   const [isPhonePreview, setIsPhonePreview] = useState(() => {
     if (typeof window === 'undefined') return true;
-    const saved = window.sessionStorage.getItem('paycalc_view_mode');
-    return saved ? saved === 'phone' : true;
+    try {
+      const saved = window.sessionStorage.getItem('paycalc_view_mode');
+      return saved ? saved === 'phone' : true;
+    } catch {
+      return true;
+    }
   });
 
   useEffect(() => {
@@ -114,7 +118,11 @@ export default function App() {
   const togglePhonePreview = useCallback((next: boolean) => {
     setIsPhonePreview(next);
     if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('paycalc_view_mode', next ? 'phone' : 'desktop');
+      try {
+        window.sessionStorage.setItem('paycalc_view_mode', next ? 'phone' : 'desktop');
+      } catch {
+        // Ignore restricted storage errors
+      }
     }
   }, []);
 

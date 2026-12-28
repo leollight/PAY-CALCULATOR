@@ -20,6 +20,7 @@ interface ShiftSelectCellProps {
   disabled?: boolean;
   compact?: boolean;
   touchFriendly?: boolean;
+  tall?: boolean;
   ariaLabel: string;
   title?: string;
   onChange: (value: string) => void;
@@ -33,6 +34,7 @@ export const ShiftSelectCell: React.FC<ShiftSelectCellProps> = React.memo(
     disabled = false,
     compact = false,
     touchFriendly = false,
+    tall = false,
     ariaLabel,
     title,
     onChange,
@@ -108,11 +110,13 @@ export const ShiftSelectCell: React.FC<ShiftSelectCellProps> = React.memo(
             if (!disabled) setOpen((v) => !v);
           }}
           className={`group relative flex w-full items-center justify-between gap-1 px-2 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black disabled:cursor-not-allowed ${
-            touchFriendly
-              ? 'min-h-[40px] rounded-lg border border-black/15 text-[12.5px]'
-              : compact
-                ? 'h-[23px] px-1.5 text-[clamp(9.5px,0.72vw,11.5px)]'
-                : 'h-[25px] px-1.5 text-[clamp(10px,0.78vw,12px)]'
+            tall
+              ? 'min-h-[86px] rounded-lg border border-black/15 text-[13px]'
+              : touchFriendly
+                ? 'min-h-[40px] rounded-lg border border-black/15 text-[12.5px]'
+                : compact
+                  ? 'h-[23px] px-1.5 text-[clamp(9.5px,0.72vw,11.5px)]'
+                  : 'h-[25px] px-1.5 text-[clamp(10px,0.78vw,12px)]'
           } ${!disabled ? 'cursor-pointer hover:brightness-[0.94]' : ''}`}
           style={{
             backgroundColor: theme ? theme.background : 'transparent',
